@@ -199,8 +199,9 @@ public sealed class PeerIdentityStore : IDisposable
 
 		using var certWithKey = request.CreateSelfSigned(notBefore, notAfter);
 
-		// Re-import via PKCS#12 using OS-compatible key storage flags so Windows SChannel and Linux/macOS OpenSSL
-		// can both access the private key during mutual-TLS SslStream handshakes.
+		// Re-import via PKCS#12 using OS-compatible key storage flags so Windows SChannel,
+		// macOS Security.framework (which forbids EphemeralKeySet), and Linux OpenSSL can all
+		// access the private key during mutual-TLS SslStream handshakes.
 		var pfxBytes = certWithKey.Export(X509ContentType.Pfx);
 		return X509CertificateLoader.LoadPkcs12(
 			pfxBytes,
@@ -209,9 +210,9 @@ public sealed class PeerIdentityStore : IDisposable
 	}
 
 	private static X509KeyStorageFlags ResolvePlatformKeyStorageFlags() =>
-		OperatingSystem.IsWindows()
-			? X509KeyStorageFlags.Exportable | X509KeyStorageFlags.UserKeySet
-			: X509KeyStorageFlags.Exportable | X509KeyStorageFlags.EphemeralKeySet;
+		OperatingSystem.IsLinux()
+			? X509KeyStorageFlags.Exportable | X509KeyStorageFlags.EphemeralKeySet
+			: X509KeyStorageFlags.Exportable | X509KeyStorageFlags.UserKeySet;
 
 	private static string SanitizeCn(string value)
 	{
