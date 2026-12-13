@@ -1,0 +1,66 @@
+{
+  "$schema": "https://docs.macro-deck.app/schemas/plugin-manifest-v1.schema.json",
+  "manifestVersion": 1,
+  "id": "com.willianquintino.deck-sync-vault",
+  "name": "Deck Sync Vault",
+  "version": "1.0.0",
+  "description": "Safely snapshot, encrypt, back up (GitHub / Google Drive), and synchronize Macro Deck 3 deck state over LAN mTLS without leaking local keys or secrets.",
+  "icon": "Assets/icon.svg",
+  "permissions": [
+    "host:config",
+    "host:variables",
+    "host:deck",
+    "host:widgets",
+    "host:notifications",
+    "net:outbound",
+    "fs:user-files"
+  ],
+  "entrypoints": {
+    "win-x64": {
+      "executable": "runtimes/win-x64/DeckSyncVault.Plugin.dll",
+      "runtime": {
+        "kind": "FrameworkDependent",
+        "dotnetVersion": "10.0"
+      }
+    },
+    "osx-arm64": {
+      "executable": "runtimes/osx-arm64/DeckSyncVault.Plugin.dll",
+      "runtime": {
+        "kind": "FrameworkDependent",
+        "dotnetVersion": "10.0"
+      }
+    },
+    "linux-x64": {
+      "executable": "runtimes/linux-x64/DeckSyncVault.Plugin.dll",
+      "runtime": {
+        "kind": "FrameworkDependent",
+        "dotnetVersion": "10.0"
+      }
+    }
+  },
+  "publisher": {
+    "name": "Pixel-Eucaristico",
+    "url": "https://github.com/Pixel-Eucaristico"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/Pixel-Eucaristico/deck-sync-vault",
+  "additionalLinks": [
+    {
+      "type": "donate",
+      "url": "https://ko-fi.com/willianquintino33618"
+    },
+    {
+      "type": "custom",
+      "label": "GitHub Sponsors",
+      "url": "https://github.com/sponsors/WillianQuintino"
+    }
+  ],
+  "compatibility": {
+    "macroDeck": ">=3.0.0"
+  },
+  "ai": {
+    "interaction": false,
+    "generatedContent": false,
+    "generatedAssets": true
+  }
+}

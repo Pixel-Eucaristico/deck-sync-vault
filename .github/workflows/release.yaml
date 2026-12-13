@@ -1,0 +1,20 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  publish:
+    uses: Macro-Deck-App/GitHub-Actions/.github/workflows/publish-plugin.yml@v1
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      version: ${{ github.event.release.tag_name }}
+      source: src/DeckSyncVault.Plugin
+      # Pinned to the SDK version; the workflow default resolves the CLI by SemVer order and can pick an older preview.
+      cli-version: '3.1.2'
+      changelog: ${{ github.event.release.body }}
+      upload-artifact: true
+      artifact-retention-days: 30

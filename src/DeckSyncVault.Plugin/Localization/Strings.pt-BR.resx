@@ -1,0 +1,654 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Actions.CreateSnapshot.Name" xml:space="preserve">
+    <value>Criar snapshot pré-alteração</value>
+  </data>
+  <data name="Actions.CreateSnapshot.Description" xml:space="preserve">
+    <value>Valida o esquema do Macro Deck e cria um snapshot datado e sem segredos dos arquivos sincronizáveis do deck.</value>
+  </data>
+  <data name="Actions.CreateSnapshot.Reason.Label" xml:space="preserve">
+    <value>Motivo</value>
+  </data>
+  <data name="Actions.CreateSnapshot.Reason.Description" xml:space="preserve">
+    <value>Nota opcional registrada no manifesto do snapshot.</value>
+  </data>
+  <data name="Actions.CreateSnapshot.Reason.Placeholder" xml:space="preserve">
+    <value>Antes de edição manual</value>
+  </data>
+  <data name="Actions.ApplyTestButton.Name" xml:space="preserve">
+    <value>Aplicar botão de teste no deck</value>
+  </data>
+  <data name="Actions.ApplyTestButton.Description" xml:space="preserve">
+    <value>Valida o formato do host, cria um snapshot pré-alteração, grava atomicamente um botão de teste e verifica recarga ou pede confirmação de reinício.</value>
+  </data>
+  <data name="Actions.ApplyTestButton.ButtonLabel.Label" xml:space="preserve">
+    <value>Rótulo do botão</value>
+  </data>
+  <data name="Actions.ApplyTestButton.ButtonLabel.Description" xml:space="preserve">
+    <value>Texto exibido no widget ActionButton de teste.</value>
+  </data>
+  <data name="Actions.ApplyTestButton.ButtonLabel.Placeholder" xml:space="preserve">
+    <value>Teste Deck Sync</value>
+  </data>
+  <data name="Actions.ApplyTestButton.ProfileId.Label" xml:space="preserve">
+    <value>ID do perfil</value>
+  </data>
+  <data name="Actions.ApplyTestButton.ProfileId.Description" xml:space="preserve">
+    <value>Identificador opcional do perfil. Deixe em branco para usar o perfil padrão.</value>
+  </data>
+  <data name="Actions.ApplyTestButton.FolderId.Label" xml:space="preserve">
+    <value>ID da pasta</value>
+  </data>
+  <data name="Actions.ApplyTestButton.FolderId.Description" xml:space="preserve">
+    <value>Identificador opcional da pasta. Deixe em branco para usar a pasta inicial.</value>
+  </data>
+  <data name="Actions.ApplyTestButton.PositionX.Label" xml:space="preserve">
+    <value>Coluna (X)</value>
+  </data>
+  <data name="Actions.ApplyTestButton.PositionY.Label" xml:space="preserve">
+    <value>Linha (Y)</value>
+  </data>
+  <data name="Actions.ApplyTestButton.BackgroundColor.Label" xml:space="preserve">
+    <value>Cor de fundo</value>
+  </data>
+  <data name="Notifications.RestartRequired.Title" xml:space="preserve">
+    <value>Reinicie o Macro Deck para exibir a atualização do deck</value>
+  </data>
+  <data name="Notifications.RestartRequired.Message" xml:space="preserve">
+    <value>O Deck Sync Vault salvou a alteração do botão com um snapshot pré-alteração. O Macro Deck não recarregou o perfil automaticamente; reinicie o Macro Deck quando puder para ver o botão atualizado.</value>
+  </data>
+  <data name="Notifications.RestartRequired.Acknowledge" xml:space="preserve">
+    <value>Reiniciar depois</value>
+  </data>
+  <data name="Status.RestartRequired" xml:space="preserve">
+    <value>Atualização do deck salva com segurança com snapshot pré-alteração. Reinicie o Macro Deck quando estiver pronto para exibir a alteração.</value>
+  </data>
+  <data name="Errors.HostDataMissing" xml:space="preserve">
+    <value>A pasta de dados do Macro Deck não foi encontrada.</value>
+  </data>
+  <data name="Errors.HostVersionMismatch" xml:space="preserve">
+    <value>O esquema do banco ou formato de perfil do Macro Deck não é reconhecido. Operação cancelada.</value>
+  </data>
+  <data name="Errors.SnapshotVerificationFailed" xml:space="preserve">
+    <value>O snapshot pré-alteração ou conteúdo preparado falhou na verificação de exclusão de segredos e foi rejeitado.</value>
+  </data>
+  <data name="Errors.PluginStorageUnavailable" xml:space="preserve">
+    <value>O diretório de dados do plugin não está configurado para armazenar snapshots ou arquivos temporários.</value>
+  </data>
+  <data name="Errors.UnsafePathRejected" xml:space="preserve">
+    <value>O caminho de destino está na lista de exclusão ou fora dos dados sincronizáveis do Macro Deck.</value>
+  </data>
+  <data name="Errors.ApplyRolledBack" xml:space="preserve">
+    <value>A atualização do deck foi interrompida e revertida para o snapshot pré-alteração.</value>
+  </data>
+  <data name="Errors.ApplyRollbackFailed" xml:space="preserve">
+    <value>A atualização do deck falhou e o rollback automático não pôde ser concluído. Verifique o diagnóstico antes de tentar novamente.</value>
+  </data>
+  <data name="Errors.InvalidButtonParameters" xml:space="preserve">
+    <value>Um ou mais parâmetros de posição ou rótulo do botão são inválidos para a grade do perfil.</value>
+  </data>
+  <data name="Errors.AuditWriteFailed" xml:space="preserve">
+    <value>A atualização do deck foi salva, mas falhou ao gravar o registro local de auditoria.</value>
+  </data>
+  <data name="Issues.HostDataMissing.Title" xml:space="preserve">
+    <value>Pasta de dados do Macro Deck não encontrada</value>
+  </data>
+  <data name="Issues.HostDataMissing.Description" xml:space="preserve">
+    <value>O Deck Sync Vault não conseguiu localizar o diretório de dados do Macro Deck nesta máquina.</value>
+  </data>
+  <data name="Issues.HostVersionMismatch.Title" xml:space="preserve">
+    <value>Versão de dados do Macro Deck não suportada</value>
+  </data>
+  <data name="Issues.HostVersionMismatch.Description" xml:space="preserve">
+    <value>O banco de dados local ou formato de perfil do Macro Deck não corresponde à versão suportada.</value>
+  </data>
+  <data name="Issues.HostRestartRequired.Title" xml:space="preserve">
+    <value>Reinicie o Macro Deck para exibir o deck atualizado</value>
+  </data>
+  <data name="Issues.HostRestartRequired.Description" xml:space="preserve">
+    <value>Uma atualização do deck foi salva com segurança com snapshot pré-alteração. Reinicie o Macro Deck quando puder para carregar a alteração do disco.</value>
+  </data>
+  <data name="Issues.HostRestartRequired.ActionLabel" xml:space="preserve">
+    <value>Dispensar lembrete</value>
+  </data>
+  <data name="Issues.HostRestartRequired.ResolvedMessage" xml:space="preserve">
+    <value>Lembrete de reinício limpo. Reinicie o Macro Deck quando quiser carregar as alterações salvas no perfil.</value>
+  </data>
+  <data name="Issues.ApplyRollbackFailed.Title" xml:space="preserve">
+    <value>Atualização interrompida exige recuperação</value>
+  </data>
+  <data name="Issues.ApplyRollbackFailed.Description" xml:space="preserve">
+    <value>Uma atualização interrompida do deck não concluiu o rollback automático. Tente a recuperação novamente para restaurar os arquivos sincronizáveis do snapshot.</value>
+  </data>
+  <data name="Issues.ApplyRollbackFailed.ActionLabel" xml:space="preserve">
+    <value>Tentar recuperação novamente</value>
+  </data>
+  <data name="Issues.ApplyRollbackFailed.RetryFailed" xml:space="preserve">
+    <value>A recuperação da atualização interrompida ainda falhou. Verifique os logs do plugin e a pasta de snapshots.</value>
+  </data>
+  <data name="Issues.AuditLogFailed.Title" xml:space="preserve">
+    <value>Falha ao gravar log de auditoria de sincronização</value>
+  </data>
+  <data name="Issues.AuditLogFailed.Description" xml:space="preserve">
+    <value>O Deck Sync Vault não conseguiu gravar no log local de auditoria. Verifique as permissões da pasta de dados do plugin.</value>
+  </data>
+  <data name="Issues.AuditLogFailed.ActionLabel" xml:space="preserve">
+    <value>Dispensar</value>
+  </data>
+  <data name="Issues.RecheckHost" xml:space="preserve">
+    <value>Verificar host novamente</value>
+  </data>
+  <data name="Issues.UnknownIssue" xml:space="preserve">
+    <value>Identificador de problema de diagnóstico desconhecido.</value>
+  </data>
+  <data name="Actions.PushGitHubBackup.Name" xml:space="preserve">
+    <value>Enviar backup criptografado para o GitHub</value>
+  </data>
+  <data name="Actions.PushGitHubBackup.Description" xml:space="preserve">
+    <value>Valida o esquema do host, criptografa os dados sincronizáveis com sua chave de recuperação e envia um snapshot datado para o repositório privado no GitHub.</value>
+  </data>
+  <data name="Actions.PushGitHubBackup.Reason.Label" xml:space="preserve">
+    <value>Motivo</value>
+  </data>
+  <data name="Actions.PushGitHubBackup.Reason.Description" xml:space="preserve">
+    <value>Nota opcional armazenada dentro do manifesto criptografado do snapshot.</value>
+  </data>
+  <data name="Actions.PushGitHubBackup.Reason.Placeholder" xml:space="preserve">
+    <value>Backup manual</value>
+  </data>
+  <data name="Setup.GitHub.Title" xml:space="preserve">
+    <value>Configurar backup privado no GitHub</value>
+  </data>
+  <data name="Setup.GitHub.Description" xml:space="preserve">
+    <value>Conecte um repositório privado no GitHub para guardar snapshots criptografados em AES-256-GCM. Seu token e chave de recuperação ficam criptografados no Macro Deck e nunca são enviados.</value>
+  </data>
+  <data name="Setup.GitHub.InstructionPrivateRepo" xml:space="preserve">
+    <value>Crie um repositório privado no GitHub e um Personal Access Token (fine-grained) com permissão Contents (Read and Write) restrita a esse repositório.</value>
+  </data>
+  <data name="Setup.GitHub.InstructionSecrets" xml:space="preserve">
+    <value>Guarde sua chave de recuperação em um gerenciador de senhas. Sem ela, não será possível descriptografar os backups do GitHub em uma máquina nova.</value>
+  </data>
+  <data name="Setup.GitHub.Repository.Label" xml:space="preserve">
+    <value>Repositório privado (dono/repositorio)</value>
+  </data>
+  <data name="Setup.GitHub.Repository.Description" xml:space="preserve">
+    <value>Repositório GitHub no formato dono/repositorio. Repositórios públicos são rejeitados automaticamente.</value>
+  </data>
+  <data name="Setup.GitHub.Repository.Placeholder" xml:space="preserve">
+    <value>usuario/deck-sync-vault-backups</value>
+  </data>
+  <data name="Setup.GitHub.Branch.Label" xml:space="preserve">
+    <value>Branch</value>
+  </data>
+  <data name="Setup.GitHub.Branch.Description" xml:space="preserve">
+    <value>Branch Git de destino para os commits dos snapshots criptografados (padrão: main).</value>
+  </data>
+  <data name="Setup.GitHub.Token.Label" xml:space="preserve">
+    <value>Personal Access Token</value>
+  </data>
+  <data name="Setup.GitHub.Token.Description" xml:space="preserve">
+    <value>Token fine-grained do GitHub com acesso Contents (Read and Write). Armazenado criptografado pelo Macro Deck.</value>
+  </data>
+  <data name="Setup.GitHub.Token.ReconfigureDescription" xml:space="preserve">
+    <value>Deixe em branco para manter o token salvo atualmente ou informe um novo token para substituí-lo.</value>
+  </data>
+  <data name="Setup.GitHub.RecoveryKey.Label" xml:space="preserve">
+    <value>Chave de recuperação</value>
+  </data>
+  <data name="Setup.GitHub.RecoveryKey.Description" xml:space="preserve">
+    <value>Frase secreta (mínimo de 8 caracteres) usada para criptografar cada snapshot localmente antes do envio.</value>
+  </data>
+  <data name="Setup.GitHub.RecoveryKey.ReconfigureDescription" xml:space="preserve">
+    <value>Deixe em branco para manter a chave de recuperação salva ou digite uma nova para substituí-la.</value>
+  </data>
+  <data name="Setup.GitHub.PathPrefix.Label" xml:space="preserve">
+    <value>Prefixo da pasta de snapshots</value>
+  </data>
+  <data name="Setup.GitHub.PathPrefix.Description" xml:space="preserve">
+    <value>Caminho da pasta dentro do repositório onde os snapshots criptografados são salvos (padrão: snapshots).</value>
+  </data>
+  <data name="Setup.GitHub.OriginHostId.Label" xml:space="preserve">
+    <value>Identificação da máquina</value>
+  </data>
+  <data name="Setup.GitHub.OriginHostId.Description" xml:space="preserve">
+    <value>Nome amigável gravado nos metadados do snapshot para diferenciar backups do Windows, Mac e Linux.</value>
+  </data>
+  <data name="Setup.GitHub.Errors.UnknownStep" xml:space="preserve">
+    <value>Etapa de configuração desconhecida.</value>
+  </data>
+  <data name="Setup.GitHub.Errors.InvalidRepository" xml:space="preserve">
+    <value>Informe o repositório no formato dono/repositorio, sem URLs ou credenciais.</value>
+  </data>
+  <data name="Setup.GitHub.Errors.InvalidBranch" xml:space="preserve">
+    <value>Informe um nome de branch Git válido, sem espaços ou travessia de caminho.</value>
+  </data>
+  <data name="Setup.GitHub.Errors.InvalidPathPrefix" xml:space="preserve">
+    <value>Informe um caminho relativo usando apenas letras, números, pontos, hífens, sublinhados e barras.</value>
+  </data>
+  <data name="Setup.GitHub.Errors.TokenRequired" xml:space="preserve">
+    <value>O Personal Access Token do GitHub é obrigatório.</value>
+  </data>
+  <data name="Setup.GitHub.Errors.RecoveryKeyRequired" xml:space="preserve">
+    <value>A chave de recuperação é obrigatória para criptografar os backups.</value>
+  </data>
+  <data name="Setup.GitHub.Errors.RecoveryKeyTooShort" xml:space="preserve">
+    <value>A chave de recuperação deve ter pelo menos 8 caracteres.</value>
+  </data>
+  <data name="Setup.GitHub.Errors.RepositoryMustBePrivate" xml:space="preserve">
+    <value>Este repositório GitHub é público. O Deck Sync Vault permite apenas repositórios privados para backup.</value>
+  </data>
+  <data name="Setup.GitHub.Errors.RepositoryNotFound" xml:space="preserve">
+    <value>Repositório GitHub não encontrado ou o token não tem permissão de acesso.</value>
+  </data>
+  <data name="Setup.GitHub.Errors.TokenRejected" xml:space="preserve">
+    <value>O GitHub rejeitou o token ou ele não possui permissão Contents (Read and Write).</value>
+  </data>
+  <data name="Setup.GitHub.Errors.RateLimited" xml:space="preserve">
+    <value>Limite de requisições da API do GitHub atingido. Aguarde um instante e tente novamente.</value>
+  </data>
+  <data name="Setup.GitHub.Errors.ConnectionFailed" xml:space="preserve">
+    <value>Não foi possível validar o repositório GitHub via HTTPS. Verifique sua conexão e tente novamente.</value>
+  </data>
+  <data name="Errors.GitHubNotConfigured" xml:space="preserve">
+    <value>O backup no GitHub não está configurado. Execute o assistente de configuração do Deck Sync Vault primeiro.</value>
+  </data>
+  <data name="Errors.GitHubPushFailed" xml:space="preserve">
+    <value>Falha ao enviar o snapshot criptografado para o GitHub. Verifique os logs e as configurações do repositório.</value>
+  </data>
+  <data name="Actions.RestoreGitHubBackup.Name" xml:space="preserve">
+    <value>Restaurar backup criptografado do GitHub</value>
+  </data>
+  <data name="Actions.RestoreGitHubBackup.Description" xml:space="preserve">
+    <value>Baixa, descriptografa, valida hashes SHA-256, cria snapshot pré-restauração e restaura atomicamente um backup do GitHub.</value>
+  </data>
+  <data name="Actions.RestoreGitHubBackup.SnapshotId.Label" xml:space="preserve">
+    <value>ID do snapshot</value>
+  </data>
+  <data name="Actions.RestoreGitHubBackup.SnapshotId.Description" xml:space="preserve">
+    <value>ID opcional do snapshot para restaurar. Deixe em branco para restaurar o mais recente do GitHub.</value>
+  </data>
+  <data name="Actions.RestoreGitHubBackup.SnapshotId.Placeholder" xml:space="preserve">
+    <value>Snapshot mais recente</value>
+  </data>
+  <data name="Actions.RestoreGitHubBackup.RecoveryKey.Label" xml:space="preserve">
+    <value>Substituir chave de recuperação</value>
+  </data>
+  <data name="Actions.RestoreGitHubBackup.RecoveryKey.Description" xml:space="preserve">
+    <value>Chave de recuperação opcional. Deixe em branco para usar a chave salva na configuração do Macro Deck.</value>
+  </data>
+  <data name="Notifications.RestoreRestartRequired.Message" xml:space="preserve">
+    <value>O Deck Sync Vault validou e restaurou seu snapshot criptografado com cópia de segurança pré-restauração. Reinicie o Macro Deck quando puder para carregar os perfis e botões restaurados.</value>
+  </data>
+  <data name="Status.RestoreRestartRequired" xml:space="preserve">
+    <value>Backup criptografado validado e restaurado com segurança com snapshot pré-restauração. Reinicie o Macro Deck quando puder para carregar o estado restaurado.</value>
+  </data>
+  <data name="Errors.GitHubSnapshotNotFound" xml:space="preserve">
+    <value>O snapshot criptografado solicitado não foi encontrado no repositório privado do GitHub.</value>
+  </data>
+  <data name="Errors.RestoreDecryptionFailed" xml:space="preserve">
+    <value>Não foi possível descriptografar o snapshot. Verifique sua chave de recuperação e se o arquivo não foi adulterado.</value>
+  </data>
+  <data name="Errors.RestoreIntegrityFailed" xml:space="preserve">
+    <value>A verificação de integridade ou SHA-256 do snapshot falhou. Os arquivos do Macro Deck não foram alterados.</value>
+  </data>
+  <data name="Errors.GitHubRestoreFailed" xml:space="preserve">
+    <value>Falha ao restaurar o backup criptografado do GitHub. Verifique os logs e as configurações do repositório.</value>
+  </data>
+  <data name="Setup.Target.Title" xml:space="preserve">
+    <value>Adicionar destino de backup ou sincronização</value>
+  </data>
+  <data name="Setup.Target.Description" xml:space="preserve">
+    <value>Escolha qual destino configurar agora. Você pode adicionar GitHub, Google Drive e Peer LAN simultaneamente criando uma configuração para cada destino.</value>
+  </data>
+  <data name="Setup.Target.FieldLabel" xml:space="preserve">
+    <value>Destino</value>
+  </data>
+  <data name="Setup.Target.GitHub" xml:space="preserve">
+    <value>Repositório privado no GitHub</value>
+  </data>
+  <data name="Setup.Target.GoogleDrive" xml:space="preserve">
+    <value>Google Drive (OAuth PKCE)</value>
+  </data>
+  <data name="Setup.GoogleDrive.Title" xml:space="preserve">
+    <value>Configurar backup no Google Drive</value>
+  </data>
+  <data name="Setup.GoogleDrive.Description" xml:space="preserve">
+    <value>Conecte seu Google Drive pessoal usando OAuth 2.0 com PKCE e escopo mínimo drive.file. Nenhum segredo OAuth vem embutido neste plugin.</value>
+  </data>
+  <data name="Setup.GoogleDrive.InstructionOAuthClient" xml:space="preserve">
+    <value>Crie um OAuth 2.0 Client ID no seu projeto do Google Cloud com a Google Drive API ativada e cole o Client ID abaixo.</value>
+  </data>
+  <data name="Setup.GoogleDrive.InstructionRedirectUri" xml:space="preserve">
+    <value>Adicione esta URI de redirecionamento do Macro Deck ao seu cliente OAuth no Google Cloud antes de continuar:</value>
+  </data>
+  <data name="Setup.GoogleDrive.RedirectUriLabel" xml:space="preserve">
+    <value>URI de redirecionamento OAuth</value>
+  </data>
+  <data name="Setup.GoogleDrive.ClientId.Label" xml:space="preserve">
+    <value>Google OAuth Client ID</value>
+  </data>
+  <data name="Setup.GoogleDrive.ClientId.Description" xml:space="preserve">
+    <value>Seu próprio Client ID OAuth do Google Cloud. Nunca compartilhado nem embutido no plugin.</value>
+  </data>
+  <data name="Setup.GoogleDrive.ClientId.Placeholder" xml:space="preserve">
+    <value>1234567890-abcdef.apps.googleusercontent.com</value>
+  </data>
+  <data name="Setup.GoogleDrive.ClientSecret.Label" xml:space="preserve">
+    <value>Google OAuth Client Secret (opcional)</value>
+  </data>
+  <data name="Setup.GoogleDrive.ClientSecret.Description" xml:space="preserve">
+    <value>Opcional para clientes OAuth do Google que exigem segredo. Armazenado criptografado pelo Macro Deck e nunca registrado em logs.</value>
+  </data>
+  <data name="Setup.GoogleDrive.FolderName.Label" xml:space="preserve">
+    <value>Nome da pasta de backup</value>
+  </data>
+  <data name="Setup.GoogleDrive.FolderName.Description" xml:space="preserve">
+    <value>Pasta criada no seu Google Drive para armazenar os snapshots criptografados .dsv.json.</value>
+  </data>
+  <data name="Setup.GoogleDrive.Errors.InvalidClientId" xml:space="preserve">
+    <value>Informe um Google OAuth Client ID válido, sem espaços.</value>
+  </data>
+  <data name="Setup.GoogleDrive.Errors.InvalidFolderName" xml:space="preserve">
+    <value>Informe um nome de pasta válido, sem barras ou aspas simples.</value>
+  </data>
+  <data name="Setup.GoogleDrive.Errors.SessionExpired" xml:space="preserve">
+    <value>A sessão de configuração OAuth expirou. Inicie a configuração do Google Drive novamente.</value>
+  </data>
+  <data name="Setup.GoogleDrive.Errors.AuthorizationNotCompleted" xml:space="preserve">
+    <value>O login do Google não retornou um código de autorização. Conclua a autorização no navegador e tente novamente.</value>
+  </data>
+  <data name="Setup.GoogleDrive.Errors.TokenExchangeFailed" xml:space="preserve">
+    <value>Não foi possível trocar o código de autorização do Google por tokens. Verifique seu Client ID e a URI de redirecionamento.</value>
+  </data>
+  <data name="Setup.GoogleDrive.Errors.RefreshTokenMissing" xml:space="preserve">
+    <value>O Google não retornou um refresh token. Revogue o consentimento anterior do app ou tente novamente com acesso offline.</value>
+  </data>
+  <data name="Actions.PushGoogleDriveBackup.Name" xml:space="preserve">
+    <value>Enviar backup criptografado para o Google Drive</value>
+  </data>
+  <data name="Actions.PushGoogleDriveBackup.Description" xml:space="preserve">
+    <value>Valida o esquema do host, criptografa os dados sincronizáveis com sua chave de recuperação e envia um snapshot datado para o Google Drive.</value>
+  </data>
+  <data name="Actions.RestoreGoogleDriveBackup.Name" xml:space="preserve">
+    <value>Restaurar backup criptografado do Google Drive</value>
+  </data>
+  <data name="Actions.RestoreGoogleDriveBackup.Description" xml:space="preserve">
+    <value>Baixa, descriptografa, valida hashes SHA-256, cria snapshot pré-restauração e restaura atomicamente um backup do Google Drive.</value>
+  </data>
+  <data name="Actions.RestoreGoogleDriveBackup.SnapshotId.Description" xml:space="preserve">
+    <value>ID opcional do snapshot para restaurar. Deixe em branco para restaurar o mais recente do Google Drive.</value>
+  </data>
+  <data name="Errors.GoogleDriveNotConfigured" xml:space="preserve">
+    <value>O backup no Google Drive não está configurado. Execute o assistente de configuração do Deck Sync Vault primeiro.</value>
+  </data>
+  <data name="Errors.GoogleDriveReauthRequired" xml:space="preserve">
+    <value>A autorização do Google Drive expirou ou foi revogada. Refaça a configuração do Google Drive.</value>
+  </data>
+  <data name="Errors.GoogleDriveRateLimited" xml:space="preserve">
+    <value>Limite de requisições da API do Google Drive atingido. Aguarde um instante e tente novamente.</value>
+  </data>
+  <data name="Errors.GoogleDrivePushFailed" xml:space="preserve">
+    <value>Falha ao enviar o snapshot criptografado para o Google Drive. Verifique os logs e a autorização.</value>
+  </data>
+  <data name="Errors.GoogleDriveSnapshotNotFound" xml:space="preserve">
+    <value>O snapshot criptografado solicitado não foi encontrado na sua pasta de backup do Google Drive.</value>
+  </data>
+  <data name="Errors.GoogleDriveRestoreFailed" xml:space="preserve">
+    <value>Falha ao restaurar o backup criptografado do Google Drive. Verifique os logs e a autorização.</value>
+  </data>
+  <data name="Setup.Target.LanPeer" xml:space="preserve">
+    <value>Sincronização direta LAN (Windows / Mac / Linux mTLS)</value>
+  </data>
+  <data name="Setup.LanPeer.Title" xml:space="preserve">
+    <value>Parear máquina na rede local (LAN)</value>
+  </data>
+  <data name="Setup.LanPeer.Description" xml:space="preserve">
+    <value>Pareie vários computadores Windows, Mac ou Linux do Macro Deck por um canal LAN dedicado com TLS mútuo (mTLS), descoberta automática via DHCP e fixação de fingerprint SHA-256.</value>
+  </data>
+  <data name="Setup.LanPeer.InstructionShareFingerprint" xml:space="preserve">
+    <value>Compartilhe o Peer ID e o fingerprint SHA-256 desta máquina com seus outros computadores (você pode adicionar vários PCs repetindo Adicionar configuração):</value>
+  </data>
+  <data name="Setup.LanPeer.InstructionDiscoveredPeers" xml:space="preserve">
+    <value>Computadores detectados automaticamente na sua rede local agora (selecione na lista abaixo ou copie manualmente):</value>
+  </data>
+  <data name="Setup.LanPeer.DiscoveredPeer.Label" xml:space="preserve">
+    <value>Computador na rede local (descoberta automática)</value>
+  </data>
+  <data name="Setup.LanPeer.DiscoveredPeer.DescriptionFound" xml:space="preserve">
+    <value>Escolha um PC encontrado automaticamente na sua rede e clique em Continuar (Peer ID, endereço auto via DHCP e SHA-256 são preenchidos sozinhos), ou selecione Entrada manual.</value>
+  </data>
+  <data name="Setup.LanPeer.DiscoveredPeer.DescriptionEmpty" xml:space="preserve">
+    <value>Nenhum outro PC com o Deck Sync Vault respondeu na rede agora (UDP 47832). Abra o plugin no outro PC na mesma rede ou use Entrada manual abaixo.</value>
+  </data>
+  <data name="Setup.LanPeer.DiscoveredPeer.ManualOption" xml:space="preserve">
+    <value>Entrada manual (informar Peer ID e SHA-256 abaixo)</value>
+  </data>
+  <data name="Setup.LanPeer.LocalPeerIdLabel" xml:space="preserve">
+    <value>Peer ID desta máquina</value>
+  </data>
+  <data name="Setup.LanPeer.LocalFingerprintLabel" xml:space="preserve">
+    <value>Fingerprint SHA-256 do certificado desta máquina</value>
+  </data>
+  <data name="Setup.LanPeer.LocalName.Label" xml:space="preserve">
+    <value>Nome desta máquina (renomear Peer ID)</value>
+  </data>
+  <data name="Setup.LanPeer.LocalName.Description" xml:space="preserve">
+    <value>Nome amigável exibido para este PC na rede local (renomear mantém seu certificado SHA-256 intacto).</value>
+  </data>
+  <data name="Setup.LanPeer.LocalName.Placeholder" xml:space="preserve">
+    <value>windows-escritorio</value>
+  </data>
+  <data name="Actions.RenameLocalMachine.Name" xml:space="preserve">
+    <value>Renomear esta máquina na rede</value>
+  </data>
+  <data name="Actions.RenameLocalMachine.Description" xml:space="preserve">
+    <value>Altera o nome amigável (Peer ID) desta máquina na rede local sem alterar seu fingerprint SHA-256 mTLS.</value>
+  </data>
+  <data name="Actions.RenameLocalMachine.MachineName.Label" xml:space="preserve">
+    <value>Nome da máquina</value>
+  </data>
+  <data name="Actions.RenameLocalMachine.MachineName.Description" xml:space="preserve">
+    <value>Novo nome amigável exibido para os outros computadores na rede local (1 a 64 caracteres).</value>
+  </data>
+  <data name="Actions.RenameLocalMachine.MachineName.Placeholder" xml:space="preserve">
+    <value>windows-escritorio</value>
+  </data>
+  <data name="Setup.LanPeer.PeerId.Label" xml:space="preserve">
+    <value>Peer ID da outra máquina</value>
+  </data>
+  <data name="Setup.LanPeer.PeerId.Description" xml:space="preserve">
+    <value>Nome amigável do computador pareado (por exemplo: mac-studio, windows-kvm ou linux-desktop).</value>
+  </data>
+  <data name="Setup.LanPeer.PeerId.Placeholder" xml:space="preserve">
+    <value>mac-studio</value>
+  </data>
+  <data name="Setup.LanPeer.Endpoint.Label" xml:space="preserve">
+    <value>Endereço LAN (auto para DHCP, ou host:porta)</value>
+  </data>
+  <data name="Setup.LanPeer.Endpoint.Description" xml:space="preserve">
+    <value>Deixe 'auto' (ou em branco) para descobrir automaticamente o IP DHCP na rede local, ou informe um IP/hostname fixo e porta (padrão: 47831).</value>
+  </data>
+  <data name="Setup.LanPeer.Fingerprint.Label" xml:space="preserve">
+    <value>Fingerprint SHA-256 fixado do certificado</value>
+  </data>
+  <data name="Setup.LanPeer.Fingerprint.Description" xml:space="preserve">
+    <value>Fingerprint hexadecimal SHA-256 de 64 caracteres exibido na outra máquina. Peers não fixados são rejeitados imediatamente.</value>
+  </data>
+  <data name="Setup.LanPeer.Fingerprint.Placeholder" xml:space="preserve">
+    <value>Fingerprint SHA-256 em hex (64 caracteres)</value>
+  </data>
+  <data name="Setup.LanPeer.Errors.InvalidPeerId" xml:space="preserve">
+    <value>Informe um identificador de peer não vazio (até 64 caracteres).</value>
+  </data>
+  <data name="Setup.LanPeer.Errors.InvalidEndpoint" xml:space="preserve">
+    <value>Informe um endereço LAN válido no formato host ou host:porta, sem http:// ou esquemas de URL.</value>
+  </data>
+  <data name="Setup.LanPeer.Errors.InvalidFingerprint" xml:space="preserve">
+    <value>Informe um fingerprint SHA-256 válido em hexadecimal com 64 caracteres.</value>
+  </data>
+  <data name="Actions.SyncLanPeer.Name" xml:space="preserve">
+    <value>Sincronizar deck com PCs LAN pareados</value>
+  </data>
+  <data name="Actions.SyncLanPeer.Description" xml:space="preserve">
+    <value>Envia alterações locais do deck para todos os PCs Windows/Mac/Linux pareados (ou um PC específico) via TLS mútuo com descoberta DHCP, supressão de loop e preservação de conflitos.</value>
+  </data>
+  <data name="Actions.SyncLanPeer.PeerId.Label" xml:space="preserve">
+    <value>Peer ID de destino (opcional)</value>
+  </data>
+  <data name="Actions.SyncLanPeer.PeerId.Description" xml:space="preserve">
+    <value>Deixe em branco para sincronizar com todos os computadores LAN pareados de uma vez, ou informe um Peer ID específico.</value>
+  </data>
+  <data name="Actions.SyncLanPeer.PeerId.Placeholder" xml:space="preserve">
+    <value>Todos os peers pareados</value>
+  </data>
+  <data name="Actions.ResolveSyncConflict.Name" xml:space="preserve">
+    <value>Resolver conflito de sincronização em quarentena</value>
+  </data>
+  <data name="Actions.ResolveSyncConflict.Description" xml:space="preserve">
+    <value>Resolve um conflito bilateral mantendo a versão local ou aplicando atomicamente a versão da outra máquina.</value>
+  </data>
+  <data name="Actions.ResolveSyncConflict.ConflictId.Label" xml:space="preserve">
+    <value>ID do conflito</value>
+  </data>
+  <data name="Actions.ResolveSyncConflict.ConflictId.Description" xml:space="preserve">
+    <value>Identificador do conflito de sincronização em quarentena a ser resolvido.</value>
+  </data>
+  <data name="Actions.ResolveSyncConflict.Resolution.Label" xml:space="preserve">
+    <value>Versão vencedora</value>
+  </data>
+  <data name="Actions.ResolveSyncConflict.ChoiceKeepLocal" xml:space="preserve">
+    <value>Manter versão local</value>
+  </data>
+  <data name="Actions.ResolveSyncConflict.ChoiceTakeRemote" xml:space="preserve">
+    <value>Aplicar versão remota</value>
+  </data>
+  <data name="Status.LanSyncConflictsPreserved" xml:space="preserve">
+    <value>Sincronização LAN concluída; edições conflitantes foram colocadas em quarentena para sua escolha explícita, sem sobrescritas silenciosas.</value>
+  </data>
+  <data name="Errors.LanPeerNotConfigured" xml:space="preserve">
+    <value>Nenhuma máquina LAN pareada. Execute o assistente do Deck Sync Vault para parear seu outro computador.</value>
+  </data>
+  <data name="Errors.LanPeerAuthFailed" xml:space="preserve">
+    <value>Falha na verificação do certificado mTLS. Confirme se ambas as máquinas possuem o fingerprint SHA-256 exato cadastrado.</value>
+  </data>
+  <data name="Errors.LanPeerUnreachable" xml:space="preserve">
+    <value>Não foi possível alcançar o peer LAN pareado. Verifique se o Macro Deck está aberto nas duas máquinas na mesma rede local.</value>
+  </data>
+  <data name="Errors.LanSyncFailed" xml:space="preserve">
+    <value>A sincronização direta na LAN falhou. Verifique os logs do plugin e o status do pareamento.</value>
+  </data>
+  <data name="Errors.ConflictNotFound" xml:space="preserve">
+    <value>O conflito de sincronização em quarentena informado não foi encontrado.</value>
+  </data>
+  <data name="Issues.SyncConflictsPending.Title" xml:space="preserve">
+    <value>Conflitos de sincronização aguardam sua decisão</value>
+  </data>
+  <data name="Issues.SyncConflictsPending.Description" xml:space="preserve">
+    <value>Os dois computadores editaram o mesmo item do deck enquanto estavam offline. Ambas as versões foram preservadas; use a ação Resolver conflito de sincronização para escolher a vencedora.</value>
+  </data>
+  <data name="Issues.SyncConflictsPending.ActionLabel" xml:space="preserve">
+    <value>Ciente</value>
+  </data>
+  <data name="Issues.SyncConflictsPending.ResolvedHint" xml:space="preserve">
+    <value>As duas versões continuam salvas com segurança em quarentena até você executar Resolver conflito de sincronização.</value>
+  </data>
+  <data name="Actions.RollbackLatestSnapshot.Name" xml:space="preserve">
+    <value>Rollback em 1 clique para snapshot anterior</value>
+  </data>
+  <data name="Actions.RollbackLatestSnapshot.Description" xml:space="preserve">
+    <value>Restaura os arquivos sincronizáveis do Macro Deck a partir do snapshot pré-alteração mais recente, preservando chaves locais e pareamentos de tablets.</value>
+  </data>
+  <data name="Actions.RollbackLatestSnapshot.SnapshotId.Label" xml:space="preserve">
+    <value>ID do snapshot (opcional)</value>
+  </data>
+  <data name="Actions.RollbackLatestSnapshot.SnapshotId.Description" xml:space="preserve">
+    <value>Deixe em branco para reverter imediatamente para o snapshot pré-alteração local mais recente.</value>
+  </data>
+  <data name="Actions.RollbackLatestSnapshot.SnapshotId.Placeholder" xml:space="preserve">
+    <value>Snapshot mais recente</value>
+  </data>
+  <data name="Notifications.RollbackRestartRequired.Message" xml:space="preserve">
+    <value>O Deck Sync Vault reverteu os arquivos sincronizáveis do deck para o snapshot anterior, preservando chaves locais e pareamentos. Reinicie o Macro Deck quando puder para exibir o deck restaurado.</value>
+  </data>
+  <data name="Status.RollbackRestartRequired" xml:space="preserve">
+    <value>Rollback local concluído com segurança. Reinicie o Macro Deck quando puder para carregar o estado restaurado.</value>
+  </data>
+  <data name="Errors.NoLocalSnapshotsAvailable" xml:space="preserve">
+    <value>Nenhum snapshot local pré-alteração está disponível para rollback.</value>
+  </data>
+  <data name="Errors.LocalSnapshotNotFound" xml:space="preserve">
+    <value>O ID de snapshot local informado não foi encontrado.</value>
+  </data>
+  <data name="Variables.HostReady.Name" xml:space="preserve">
+    <value>Host pronto</value>
+  </data>
+  <data name="Variables.HostReady.Description" xml:space="preserve">
+    <value>Verdadeiro quando o armazenamento e o esquema do Macro Deck passaram na validação.</value>
+  </data>
+  <data name="Variables.GitHubConfigured.Name" xml:space="preserve">
+    <value>Backup GitHub configurado</value>
+  </data>
+  <data name="Variables.GitHubConfigured.Description" xml:space="preserve">
+    <value>Verdadeiro quando um destino privado do GitHub está configurado.</value>
+  </data>
+  <data name="Variables.DriveConfigured.Name" xml:space="preserve">
+    <value>Backup Google Drive configurado</value>
+  </data>
+  <data name="Variables.DriveConfigured.Description" xml:space="preserve">
+    <value>Verdadeiro quando o backup OAuth do Google Drive está configurado.</value>
+  </data>
+  <data name="Variables.LanPeerPaired.Name" xml:space="preserve">
+    <value>Peer LAN pareado</value>
+  </data>
+  <data name="Variables.LanPeerPaired.Description" xml:space="preserve">
+    <value>Verdadeiro quando uma máquina Windows/Mac/Linux está pareada via LAN mTLS.</value>
+  </data>
+  <data name="Variables.OpenConflicts.Name" xml:space="preserve">
+    <value>Conflitos de sincronização abertos</value>
+  </data>
+  <data name="Variables.OpenConflicts.Description" xml:space="preserve">
+    <value>Quantidade de conflitos bilaterais em quarentena aguardando decisão.</value>
+  </data>
+  <data name="Variables.LocalSnapshots.Name" xml:space="preserve">
+    <value>Snapshots locais de rollback</value>
+  </data>
+  <data name="Variables.LocalSnapshots.Description" xml:space="preserve">
+    <value>Quantidade de snapshots pré-alteração disponíveis localmente para rollback em 1 clique.</value>
+  </data>
+  <data name="Variables.SuppressedLoops.Name" xml:space="preserve">
+    <value>Loops de sincronização suprimidos</value>
+  </data>
+  <data name="Variables.SuppressedLoops.Description" xml:space="preserve">
+    <value>Total de ecos de sincronização suprimidos automaticamente (CM-1).</value>
+  </data>
+  <data name="Variables.LastSyncLatencyMs.Name" xml:space="preserve">
+    <value>Última latência de sync LAN</value>
+  </data>
+  <data name="Variables.LastSyncLatencyMs.Description" xml:space="preserve">
+    <value>Duração em milissegundos do último lote de sincronização LAN (OKR-1).</value>
+  </data>
+  <data name="Variables.LastBackupUtc.Name" xml:space="preserve">
+    <value>Último backup externo (UTC)</value>
+  </data>
+  <data name="Variables.LastBackupUtc.Description" xml:space="preserve">
+    <value>Timestamp UTC ISO-8601 do último backup concluído no GitHub ou Google Drive.</value>
+  </data>
+  <data name="Variables.LastOperation.Name" xml:space="preserve">
+    <value>Última operação do cofre</value>
+  </data>
+  <data name="Variables.LastOperation.Description" xml:space="preserve">
+    <value>Resumo da operação mais recente de backup, sincronização ou rollback do Deck Sync Vault.</value>
+  </data>
+</root>
