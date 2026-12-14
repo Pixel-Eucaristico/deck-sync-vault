@@ -90,10 +90,15 @@ public sealed class PushGoogleDriveBackupAction : IActionDefinition
 			{
 				throw;
 			}
-			catch (HostDataNotFoundException ex)
+			catch (HostApiNotConfiguredException ex)
 			{
-				logger.Warning("Google Drive backup push aborted because host data was missing: {Message}", ex.Message);
-				return ActionResult.Failed(ActionErrorCodes.NotFound, Strings.Errors.HostDataMissing());
+				logger.Warning("Google Drive backup push aborted because local Macro Deck API is not configured: {Message}", ex.Message);
+				return ActionResult.Failed(ActionErrorCodes.NotConfigured, Strings.Errors.LocalApiNotConfigured());
+			}
+			catch (HostApiUnavailableException ex)
+			{
+				logger.Warning("Google Drive backup push aborted because local Macro Deck API is unavailable: {Message}", ex.Message);
+				return ActionResult.Failed(ActionErrorCodes.Unavailable, Strings.Errors.LocalApiUnavailable());
 			}
 			catch (HostVersionMismatchException ex)
 			{

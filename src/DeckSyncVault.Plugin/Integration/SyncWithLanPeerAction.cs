@@ -1,33 +1,40 @@
+using System.Globalization;
 using DeckSyncVault.Plugin.HostStorage;
 using DeckSyncVault.Plugin.LanSync;
 using MacroDeck.Localization;
 using MacroDeck.Sdk;
 using MacroDeck.Sdk.Actions;
+using MacroDeck.Sdk.Notifications;
 using Serilog;
 
 namespace DeckSyncVault.Plugin.Integration;
 
 /// <summary>
-/// Pushes local deck changes to the paired LAN peer over mutual TLS with origin-tagged loop suppression
-/// and OKR-1 latency telemetry (E04-REQ-06..08, INV-6, CM-1).
+/// Performs 1-click bidirectional LAN sync with paired Windows/Mac/Linux peers over mutual TLS
+/// with explicit dynamic peer selection, origin-tagged loop suppression, live MCP zero-restart apply
+/// when configured, and visual toast summary notifications (E04-REQ-06..08, INV-6, CM-1).
 /// </summary>
-public sealed class SyncWithLanPeerAction : IActionDefinition
+public sealed class SyncWithLanPeerAction : IDynamicOptionsActionDefinition
 {
 	public const string ActionId = "sync-lan-peer";
 	public const string PeerIdParameter = "peerId";
+	public const string AllPairedPeersValue = "__all__";
 
 	private readonly LanSyncCoordinator _coordinator;
+	private readonly LanPeerCredentials _peerCredentials;
 	private readonly IHostSessionBridge? _sessionBridge;
 	private readonly VaultStatusTracker? _statusTracker;
 	private readonly ILogger _logger;
 
 	internal SyncWithLanPeerAction(
 		LanSyncCoordinator coordinator,
+		LanPeerCredentials peerCredentials,
 		IHostSessionBridge? sessionBridge,
 		VaultStatusTracker? statusTracker,
 		ILogger logger)
 	{
 		_coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
+		_peerCredentials = peerCredentials ?? throw new ArgumentNullException(nameof(peerCredentials));
 		_sessionBridge = sessionBridge;
 		_statusTracker = statusTracker;
 		_logger = (logger ?? throw new ArgumentNullException(nameof(logger))).ForContext<SyncWithLanPeerAction>();
@@ -43,7 +50,7 @@ public sealed class SyncWithLanPeerAction : IActionDefinition
 
 	public IReadOnlyList<ActionParameter> Parameters { get; } =
 	[
-		ActionParameter.Text(
+		ActionParameter.DynamicChoice(
 			PeerIdParameter,
 			label: Strings.Actions.SyncLanPeer.PeerId.Label(),
 			description: Strings.Actions.SyncLanPeer.PeerId.Description(),
@@ -52,6 +59,38 @@ public sealed class SyncWithLanPeerAction : IActionDefinition
 	];
 
 	public MacroDeckPlatform Platforms => MacroDeckPlatform.All;
+
+	public Task<DynamicOptionsResult> GetDynamicOptionsAsync(
+		DynamicOptionsContext context,
+		CancellationToken cancellationToken)
+	{
+		if (!string.Equals(context.ParameterName, PeerIdParameter, StringComparison.Ordinal))
+		{
+			return Task.FromResult(new DynamicOptionsResult { Options = [] });
+		}
+
+		var peers = _peerCredentials.Peers;
+		var options = new List<ActionParameterOption>(peers.Count + 1);
+		foreach (var peer in peers)
+		{
+			options.Add(new ActionParameterOption
+			{
+				Value = peer.PeerId,
+				Label = $"{peer.PeerId} ({peer.EndpointDisplay})",
+			});
+		}
+
+		if (peers.Count > 0)
+		{
+			options.Add(new ActionParameterOption
+			{
+				Value = AllPairedPeersValue,
+				Label = Strings.Actions.SyncLanPeer.AllPairedPeersOption(),
+			});
+		}
+
+		return Task.FromResult(new DynamicOptionsResult { Options = options });
+	}
 
 	public IActionExecutor CreateExecutor() => new Executor(_coordinator, _sessionBridge, _statusTracker, _logger);
 
@@ -68,7 +107,8 @@ public sealed class SyncWithLanPeerAction : IActionDefinition
 				var targetPeerId = context.Parameters.TryGetValue(PeerIdParameter, out var rawPeer)
 					? rawPeer?.ToString()?.Trim()
 					: null;
-				if (string.IsNullOrWhiteSpace(targetPeerId))
+				if (string.IsNullOrWhiteSpace(targetPeerId)
+					|| string.Equals(targetPeerId, AllPairedPeersValue, StringComparison.OrdinalIgnoreCase))
 				{
 					targetPeerId = null;
 				}
@@ -87,6 +127,25 @@ public sealed class SyncWithLanPeerAction : IActionDefinition
 
 				sessionBridge?.ClearAuditLogFailure();
 
+				if (sessionBridge is not null)
+				{
+					var peersLabel = outcome.PeerOutcomes is { Count: > 0 }
+						? string.Join(", ", outcome.PeerOutcomes.Select(static p => p.PeerId))
+						: (targetPeerId ?? "LAN");
+					var msText = Math.Round(outcome.DurationMs).ToString("0", CultureInfo.InvariantCulture);
+					LocalizedText summary = $"{peersLabel}: sent {outcome.AppliedCount}, pulled {outcome.PulledCount} | pending={outcome.ConflictCount} | {msText} ms (live)";
+
+					var severity = outcome.ConflictCount > 0
+						? NotificationSeverity.Warning
+						: NotificationSeverity.Success;
+
+					await sessionBridge.NotifyUserAsync(
+						Strings.Notifications.LanSyncTitle(),
+						summary,
+						severity,
+						context.CancellationToken).ConfigureAwait(false);
+				}
+
 				if (outcome.ConflictCount > 0)
 				{
 					return ActionResult.Accepted(Strings.Status.LanSyncConflictsPreserved());
@@ -98,9 +157,13 @@ public sealed class SyncWithLanPeerAction : IActionDefinition
 			{
 				throw;
 			}
-			catch (HostDataNotFoundException)
+			catch (HostApiNotConfiguredException)
 			{
-				return ActionResult.Failed(ActionErrorCodes.NotFound, Strings.Errors.HostDataMissing());
+				return ActionResult.Failed(ActionErrorCodes.NotConfigured, Strings.Errors.LocalApiNotConfigured());
+			}
+			catch (HostApiUnavailableException)
+			{
+				return ActionResult.Failed(ActionErrorCodes.Unavailable, Strings.Errors.LocalApiUnavailable());
 			}
 			catch (HostVersionMismatchException)
 			{
@@ -113,12 +176,29 @@ public sealed class SyncWithLanPeerAction : IActionDefinition
 			catch (LanPeerTransportException ex)
 			{
 				logger.Warning("Direct LAN sync failed with code {ErrorCode}.", ex.ErrorCode);
+				var localizedError = ex.ErrorCode switch
+				{
+					"not-configured" => Strings.Errors.LanPeerNotConfigured(),
+					"peer-blocked" => Strings.Setup.LanPeer.Errors.PeerIsBlocked(),
+					"peer-auth-failed" => Strings.Errors.LanPeerAuthFailed(),
+					"unreachable" or "timeout" => Strings.Errors.LanPeerUnreachable(),
+					_ => Strings.Errors.LanSyncFailed(),
+				};
+
+				if (sessionBridge is not null)
+				{
+					await sessionBridge.NotifyUserAsync(
+						Strings.Notifications.LanSyncTitle(),
+						localizedError,
+						NotificationSeverity.Error,
+						context.CancellationToken).ConfigureAwait(false);
+				}
+
 				return ex.ErrorCode switch
 				{
-					"not-configured" => ActionResult.Failed(ActionErrorCodes.NotConfigured, Strings.Errors.LanPeerNotConfigured()),
-					"peer-auth-failed" => ActionResult.Failed(ActionErrorCodes.ProviderError, Strings.Errors.LanPeerAuthFailed()),
-					"unreachable" or "timeout" => ActionResult.Failed(ActionErrorCodes.Unavailable, Strings.Errors.LanPeerUnreachable()),
-					_ => ActionResult.Failed(ActionErrorCodes.ProviderError, Strings.Errors.LanSyncFailed()),
+					"not-configured" => ActionResult.Failed(ActionErrorCodes.NotConfigured, localizedError),
+					"unreachable" or "timeout" => ActionResult.Failed(ActionErrorCodes.Unavailable, localizedError),
+					_ => ActionResult.Failed(ActionErrorCodes.ProviderError, localizedError),
 				};
 			}
 		}

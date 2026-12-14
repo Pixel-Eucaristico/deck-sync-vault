@@ -43,6 +43,7 @@ public sealed class LanPeerDiscoveryService : IDisposable
 	private readonly LanSyncOptions _options;
 	private readonly TimeProvider _timeProvider;
 	private readonly ILogger _logger;
+	private readonly LanSecurityPolicyStore? _securityPolicy;
 	private readonly ConcurrentDictionary<string, DiscoveredLanPeer> _discoveredByFingerprint = new(StringComparer.OrdinalIgnoreCase);
 	private readonly ConcurrentDictionary<string, TaskCompletionSource<DiscoveredLanPeer>> _pendingWaiters = new(StringComparer.OrdinalIgnoreCase);
 	private readonly Lock _lifecycleLock = new();
@@ -57,13 +58,17 @@ public sealed class LanPeerDiscoveryService : IDisposable
 		PeerIdentityStore identityStore,
 		IOptions<LanSyncOptions> options,
 		TimeProvider timeProvider,
-		ILogger logger)
+		ILogger logger,
+		LanSecurityPolicyStore? securityPolicy = null)
 	{
 		_identityStore = identityStore ?? throw new ArgumentNullException(nameof(identityStore));
 		_options = options?.Value ?? throw new ArgumentNullException(nameof(options));
 		_timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
 		_logger = (logger ?? throw new ArgumentNullException(nameof(logger))).ForContext<LanPeerDiscoveryService>();
+		_securityPolicy = securityPolicy;
 	}
+
+	public bool IsDiscoveryEnabled => _securityPolicy?.DiscoveryEnabled ?? true;
 
 	/// <summary>
 	/// Actual UDP port currently bound by this discovery listener (or 0 when stopped).
@@ -166,8 +171,35 @@ public sealed class LanPeerDiscoveryService : IDisposable
 		cts?.Dispose();
 	}
 
+	public async Task SetDiscoveryEnabledAsync(bool enabled, int tcpListenPort = 0, CancellationToken cancellationToken = default)
+	{
+		_securityPolicy?.SetDiscoveryEnabled(enabled);
+
+		if (!enabled)
+		{
+			await StopAsync().ConfigureAwait(false);
+			_discoveredByFingerprint.Clear();
+			_logger.Information("Disabled LAN peer auto-discovery on UDP port {UdpPort}.", _options.DiscoveryPort);
+			return;
+		}
+
+		var port = tcpListenPort > 0
+			? tcpListenPort
+			: (_announcedTcpPort > 0 ? _announcedTcpPort : _options.ListenPort);
+		Start(port, CancellationToken.None);
+		await ProbeNowAsync(cancellationToken).ConfigureAwait(false);
+	}
+
+	public void RemoveDiscoveredPeer(string fingerprintSha256)
+	{
+		if (LanPeerCredentials.TryNormalizeFingerprint(fingerprintSha256, out var normalized))
+		{
+			_discoveredByFingerprint.TryRemove(normalized, out _);
+		}
+	}
+
 	/// <summary>
-	/// Returns all active non-expired peers recently discovered on the LAN (excluding this machine).
+	/// Returns all active non-expired, non-blocked peers recently discovered on the LAN (excluding this machine).
 	/// </summary>
 	public IReadOnlyList<DiscoveredLanPeer> GetDiscoveredPeers()
 	{
@@ -177,6 +209,12 @@ public sealed class LanPeerDiscoveryService : IDisposable
 		foreach (var kvp in _discoveredByFingerprint)
 		{
 			if (kvp.Value.LastSeenUtc < cutoff)
+			{
+				_discoveredByFingerprint.TryRemove(kvp.Key, out _);
+				continue;
+			}
+
+			if (_securityPolicy?.IsBlocked(kvp.Value.FingerprintSha256) == true)
 			{
 				_discoveredByFingerprint.TryRemove(kvp.Key, out _);
 				continue;
@@ -193,6 +231,11 @@ public sealed class LanPeerDiscoveryService : IDisposable
 	}
 
 	/// <summary>
+	/// Optional callback raised when a previously unseen or newly reconnected LAN peer announces itself.
+	/// </summary>
+	public event Action<DiscoveredLanPeer>? PeerDiscovered;
+
+	/// <summary>
 	/// Registers a discovered peer directly into the live cache (used by incoming beacons and deterministic tests).
 	/// </summary>
 	public void RegisterDiscoveredPeer(DiscoveredLanPeer peer)
@@ -203,17 +246,34 @@ public sealed class LanPeerDiscoveryService : IDisposable
 			return;
 		}
 
-		if (string.Equals(normalizedFp, _identityStore.CertificateSha256Fingerprint, StringComparison.OrdinalIgnoreCase))
+		if (string.Equals(normalizedFp, _identityStore.CertificateSha256Fingerprint, StringComparison.OrdinalIgnoreCase)
+			|| _securityPolicy?.IsBlocked(normalizedFp) == true)
 		{
 			return;
 		}
 
 		var normalized = peer with { FingerprintSha256 = normalizedFp };
+		var isNewOrEndpointChanged = !_discoveredByFingerprint.TryGetValue(normalizedFp, out var previous)
+			|| !string.Equals(previous.HostAddress, normalized.HostAddress, StringComparison.OrdinalIgnoreCase)
+			|| previous.TcpPort != normalized.TcpPort;
+
 		_discoveredByFingerprint[normalizedFp] = normalized;
 
 		if (_pendingWaiters.TryRemove(normalizedFp, out var waiter))
 		{
 			waiter.TrySetResult(normalized);
+		}
+
+		if (isNewOrEndpointChanged)
+		{
+			try
+			{
+				PeerDiscovered?.Invoke(normalized);
+			}
+			catch (Exception ex) when (ex is not OutOfMemoryException)
+			{
+				_logger.Debug("PeerDiscovered subscriber ignored ({ErrorType}).", ex.GetType().Name);
+			}
 		}
 	}
 
@@ -225,6 +285,11 @@ public sealed class LanPeerDiscoveryService : IDisposable
 		TimeSpan waitWindow,
 		CancellationToken cancellationToken = default)
 	{
+		if (!IsDiscoveryEnabled)
+		{
+			return [];
+		}
+
 		await ProbeNowAsync(cancellationToken).ConfigureAwait(false);
 
 		if (waitWindow > TimeSpan.Zero && BoundDiscoveryPort > 0)
@@ -366,6 +431,12 @@ public sealed class LanPeerDiscoveryService : IDisposable
 		}
 
 		if (LanPeerCredentials.TryNormalizeFingerprint(packet.FingerprintSha256, out var normalizedFp)
+			&& _securityPolicy?.IsBlocked(normalizedFp) == true)
+		{
+			return null;
+		}
+
+		if (LanPeerCredentials.TryNormalizeFingerprint(packet.FingerprintSha256, out normalizedFp)
 			&& !string.Equals(normalizedFp, _identityStore.CertificateSha256Fingerprint, StringComparison.OrdinalIgnoreCase)
 			&& !string.IsNullOrWhiteSpace(packet.PeerId)
 			&& packet.TcpPort is >= 1 and <= 65535)

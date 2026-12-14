@@ -1,74 +1,102 @@
+using DeckSyncVault.Plugin.Snapshots;
 using Serilog;
 
 namespace DeckSyncVault.Plugin.HostStorage;
 
 /// <summary>
-/// Result of inspecting a Macro Deck 3 host installation after schema validation and INV-4 filtering.
+/// Result of inspecting the running Macro Deck 3 host exclusively through the official
+/// <c>macrodeck-mcp/1</c> local loopback API.
 /// </summary>
 public sealed record HostInspectionResult(
-	HostPaths Paths,
-	HostFormatMetadata FormatMetadata,
-	IReadOnlyList<SyncableFileEntry> SyncableFiles,
-	int SyncableFileCount,
+	string ContractVersion,
+	int ProfileCount,
+	IReadOnlyList<CanonicalSnapshotItem> SyncableItems,
+	int SyncableItemCount,
 	long TotalSyncableBytes);
 
 /// <summary>
-/// Coordinates host path resolution, schema version verification (INV-5), secret exclusions (INV-4),
-/// pre-change snapshots (INV-1), staged atomic applies with rollback (INV-3), and OKR-1/OKR-2 telemetry.
+/// Serializes live Macro Deck API reads, pre-change snapshots, restores, and 1-click rollbacks/undos
+/// strictly through <see cref="LiveMcpDeckApplier"/> and plugin-private storage (INV-1, INV-3, INV-4, INV-5).
+/// Never reads or writes Macro Deck's <c>data/</c> directory or <c>database.db</c>.
 /// </summary>
-public sealed class HostStateAdapter
+public sealed class HostStateAdapter : IDisposable
 {
-	private readonly HostPathResolver _pathResolver;
-	private readonly HostSchemaGuard _schemaGuard;
+	private readonly LiveMcpDeckApplier _liveMcpApplier;
 	private readonly PreChangeSnapshotStore _snapshotStore;
-	private readonly StagedApplyCoordinator _applyCoordinator;
 	private readonly SyncAuditLogger _auditLogger;
+	private readonly TimeProvider _timeProvider;
 	private readonly ILogger _logger;
+	private readonly SemaphoreSlim _operationGate = new(1, 1);
 
 	public HostStateAdapter(
-		HostPathResolver pathResolver,
-		HostSchemaGuard schemaGuard,
+		LiveMcpDeckApplier liveMcpApplier,
 		PreChangeSnapshotStore snapshotStore,
-		StagedApplyCoordinator applyCoordinator,
 		SyncAuditLogger auditLogger,
+		TimeProvider timeProvider,
 		ILogger logger)
 	{
-		_pathResolver = pathResolver;
-		_schemaGuard = schemaGuard;
-		_snapshotStore = snapshotStore;
-		_applyCoordinator = applyCoordinator;
-		_auditLogger = auditLogger;
-		_logger = logger.ForContext<HostStateAdapter>();
+		_liveMcpApplier = liveMcpApplier ?? throw new ArgumentNullException(nameof(liveMcpApplier));
+		_snapshotStore = snapshotStore ?? throw new ArgumentNullException(nameof(snapshotStore));
+		_auditLogger = auditLogger ?? throw new ArgumentNullException(nameof(auditLogger));
+		_timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+		_logger = (logger ?? throw new ArgumentNullException(nameof(logger))).ForContext<HostStateAdapter>();
 	}
 
 	/// <summary>
-	/// Inspects the Macro Deck host folder, validates the schema version, and enumerates syncable files.
+	/// Serializes concurrent state capture, sync apply, backup restore, and rollback operations.
+	/// </summary>
+	public async Task<T> ExecuteSerializedAsync<T>(
+		Func<CancellationToken, Task<T>> operation,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(operation);
+		await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+		try
+		{
+			return await operation(cancellationToken).ConfigureAwait(false);
+		}
+		finally
+		{
+			_operationGate.Release();
+		}
+	}
+
+	/// <summary>
+	/// Verifies <c>macrodeck-mcp/1</c> connectivity and contract version and captures all live syncable entities.
 	/// </summary>
 	public async Task<HostInspectionResult> InspectHostAsync(CancellationToken cancellationToken = default)
 	{
-		var paths = _pathResolver.ResolveAndValidateHostPaths();
-		var metadata = await _schemaGuard.ValidateAsync(paths, cancellationToken).ConfigureAwait(false);
-		var syncableFiles = HostExclusionPolicy.EnumerateSyncableFiles(paths.DataDirectory);
+		var captured = await _liveMcpApplier.CaptureLiveEntitiesAsync(cancellationToken).ConfigureAwait(false);
 
 		long totalBytes = 0;
-		foreach (var file in syncableFiles)
+		foreach (var item in captured.Items)
 		{
-			totalBytes += file.SizeBytes;
+			totalBytes += item.SizeBytes;
 		}
 
 		_logger.Information(
-			"Validated Macro Deck host schema {MigrationId} with {ProfileCount} profiles and {FileCount} syncable files ({TotalBytes} bytes).",
-			metadata.LatestMigrationId,
-			metadata.ProfileCount,
-			syncableFiles.Count,
+			"Validated Macro Deck local API ({ContractVersion}) with {ProfileCount} profile(s) and {ItemCount} syncable entities ({TotalBytes} bytes).",
+			captured.ContractVersion,
+			captured.ProfileCount,
+			captured.Items.Count,
 			totalBytes);
 
-		return new HostInspectionResult(paths, metadata, syncableFiles, syncableFiles.Count, totalBytes);
+		return new HostInspectionResult(
+			captured.ContractVersion,
+			captured.ProfileCount,
+			captured.Items,
+			captured.Items.Count,
+			totalBytes);
 	}
 
 	/// <summary>
-	/// Validates the Macro Deck host folder, creates a dated pre-change snapshot under plugin storage,
-	/// and records OKR-2 snapshot audit telemetry.
+	/// Captures the live Macro Deck state exclusively via <c>macrodeck-mcp/1</c>.
+	/// </summary>
+	public Task<HostInspectionResult> CaptureLiveSnapshotAsync(CancellationToken cancellationToken = default) =>
+		InspectHostAsync(cancellationToken);
+
+	/// <summary>
+	/// Captures a dated pre-change snapshot of live API state inside plugin-private storage and logs OKR-2 audit telemetry.
 	/// </summary>
 	public async Task<PreChangeSnapshotResult> CreatePreChangeSnapshotAsync(
 		string? reason = null,
@@ -81,97 +109,216 @@ public sealed class HostStateAdapter
 	internal Task<(PreChangeSnapshotResult Result, AuditWriteResult AuditWrite)> CreatePreChangeSnapshotWithAuditAsync(
 		string? reason,
 		CancellationToken cancellationToken) =>
-		_applyCoordinator.ExecuteSerializedAsync(
-			async ct =>
-			{
-				var inspection = await InspectHostAsync(ct).ConfigureAwait(false);
-
-				try
-				{
-					var result = await _snapshotStore.CreateSnapshotAsync(inspection, reason, ct)
-						.ConfigureAwait(false);
-
-					var auditWrite = await _auditLogger
-						.RecordSnapshotAsync(
-							result.SnapshotId,
-							outcome: "succeeded",
-							verifiedZeroExclusions: result.VerifiedZeroExclusions,
-							detail: $"Created snapshot with {result.FileCount} files ({result.TotalBytes} bytes).",
-							ct)
-						.ConfigureAwait(false);
-
-					_logger.Information(
-						"Created pre-change snapshot {SnapshotId} ({FileCount} files, {TotalBytes} bytes, zero exclusions verified).",
-						result.SnapshotId,
-						result.FileCount,
-						result.TotalBytes);
-
-					return (result, auditWrite);
-				}
-				catch (SnapshotLeakDetectedException)
-				{
-					await _auditLogger
-						.RecordSnapshotAsync(
-							snapshotId: null,
-							outcome: "failed",
-							verifiedZeroExclusions: false,
-							detail: "Pre-change snapshot rejected by INV-4 exclusion or secret verification.",
-							CancellationToken.None)
-						.ConfigureAwait(false);
-					throw;
-				}
-			},
+		ExecuteSerializedAsync(
+			ct => CreatePreChangeSnapshotUnlockedAsync(reason, ct),
 			cancellationToken);
 
-	internal Task<(TPrepared Prepared, DeckApplyResult ApplyResult)> ApplyPreparedUpdateSerializedAsync<TPrepared>(
-		Func<HostInspectionResult, CancellationToken, Task<(TPrepared Prepared, StagedDeckUpdateRequest Request)>> prepareAsync,
-		Func<TPrepared, CancellationToken, Task<ApplyReloadOutcome>>? reloadProbeAsync,
-		CancellationToken cancellationToken) =>
-		_applyCoordinator.ExecuteSerializedAsync(
+	internal async Task<(PreChangeSnapshotResult Result, AuditWriteResult AuditWrite)> CreatePreChangeSnapshotUnlockedAsync(
+		string? reason,
+		CancellationToken ct)
+	{
+		var inspection = await InspectHostAsync(ct).ConfigureAwait(false);
+
+		try
+		{
+			var result = await _snapshotStore.CreateSnapshotAsync(inspection, reason, ct)
+				.ConfigureAwait(false);
+
+			var auditWrite = await _auditLogger
+				.RecordSnapshotAsync(
+					result.SnapshotId,
+					outcome: "succeeded",
+					verifiedZeroExclusions: result.VerifiedZeroExclusions,
+					detail: $"Created API snapshot with {result.FileCount} entities ({result.TotalBytes} bytes).",
+					ct)
+				.ConfigureAwait(false);
+
+			_logger.Information(
+				"Created pre-change snapshot {SnapshotId} ({FileCount} entities, {TotalBytes} bytes, zero exclusions verified).",
+				result.SnapshotId,
+				result.FileCount,
+				result.TotalBytes);
+
+			return (result, auditWrite);
+		}
+		catch (SnapshotLeakDetectedException)
+		{
+			await _auditLogger
+				.RecordSnapshotAsync(
+					snapshotId: null,
+					outcome: "failed",
+					verifiedZeroExclusions: false,
+					detail: "Pre-change snapshot rejected by INV-4 exclusion or secret verification.",
+					CancellationToken.None)
+				.ConfigureAwait(false);
+			throw;
+		}
+	}
+
+	/// <summary>
+	/// Captures a pre-change snapshot and restores the live Macro Deck state to <paramref name="targetItems"/>
+	/// via <c>macrodeck-mcp/1</c> (zero disk writes, zero restart). Must be called inside <see cref="ExecuteSerializedAsync{T}"/>.
+	/// </summary>
+	internal async Task<(DeckApplyResult ApplyResult, int DeletedStaleCount)> ApplyRestoreItemsUnlockedAsync(
+		IReadOnlyList<CanonicalSnapshotItem> targetItems,
+		string reason,
+		CancellationToken ct)
+	{
+		var startedUtc = _timeProvider.GetUtcNow().ToUniversalTime();
+		var applyId = $"api-{Guid.NewGuid().ToString("N")[..12]}";
+		var (preSnapshot, _) = await CreatePreChangeSnapshotUnlockedAsync(reason, ct).ConfigureAwait(false);
+
+		try
+		{
+			var restoreSummary = await _liveMcpApplier.ApplyRestoreSnapshotAsync(targetItems, ct).ConfigureAwait(false);
+			var verifiedUtc = _timeProvider.GetUtcNow().ToUniversalTime();
+			var durationMs = Math.Max(0, (verifiedUtc - startedUtc).TotalMilliseconds);
+
+			var auditWrite = await _auditLogger
+				.RecordApplyAsync(
+					applyId: applyId,
+					snapshotId: preSnapshot.SnapshotId,
+					outcome: "succeeded",
+					applyStartedUtc: startedUtc,
+					applyVerifiedUtc: verifiedUtc,
+					durationMs: durationMs,
+					reloadOutcome: ApplyReloadOutcome.LiveReloaded,
+					verifiedZeroExclusions: true,
+					detail: $"Applied {restoreSummary.ChangesApplied} live API change(s) ({restoreSummary.DeletedStaleCount} stale removed).",
+					cancellationToken: ct)
+				.ConfigureAwait(false);
+
+			var result = new DeckApplyResult(
+				ApplyId: applyId,
+				SnapshotId: preSnapshot.SnapshotId,
+				SnapshotDirectory: preSnapshot.SnapshotDirectory,
+				AppliedRelativePaths: targetItems.Select(static i => i.RelativePathUnderData).ToArray(),
+				BatchIds: restoreSummary.BatchIds,
+				ApplyStartedUtc: startedUtc,
+				ApplyVerifiedUtc: verifiedUtc,
+				DurationMs: durationMs,
+				ReloadOutcome: ApplyReloadOutcome.LiveReloaded,
+				VerifiedZeroExclusions: true,
+				AuditPersisted: auditWrite.Persisted,
+				AuditErrorMessage: auditWrite.ErrorMessage);
+
+			return (result, restoreSummary.DeletedStaleCount);
+		}
+		catch (OperationCanceledException) when (ct.IsCancellationRequested)
+		{
+			throw;
+		}
+		catch (Exception ex)
+		{
+			var rollbackSucceeded = false;
+			Exception? rollbackException = null;
+			try
+			{
+				var (_, preItems) = await _snapshotStore
+					.LoadSnapshotItemsAsync(preSnapshot.SnapshotDirectory, CancellationToken.None)
+					.ConfigureAwait(false);
+				await _liveMcpApplier.ApplyRestoreSnapshotAsync(preItems, CancellationToken.None).ConfigureAwait(false);
+				rollbackSucceeded = true;
+			}
+			catch (Exception rbEx)
+			{
+				rollbackException = rbEx;
+			}
+
+			await _auditLogger
+				.RecordRollbackAsync(
+					operation: "rollback",
+					applyId: applyId,
+					snapshotId: preSnapshot.SnapshotId,
+					outcome: rollbackSucceeded ? "rolled-back" : "rollback-failed",
+					verifiedZeroExclusions: true,
+					detail: rollbackSucceeded ? "Automatic live rollback succeeded after API apply failure." : "Automatic live rollback failed.",
+					cancellationToken: CancellationToken.None)
+				.ConfigureAwait(false);
+
+			throw new DeckApplyFailedException(
+				$"Live Macro Deck API apply '{applyId}' failed.",
+				applyId,
+				preSnapshot.SnapshotId,
+				rollbackSucceeded,
+				ex,
+				rollbackException);
+		}
+	}
+
+	/// <summary>
+	/// Reverts recent changes using the official <c>macrodeck-mcp/1</c> <c>undo</c> tool when no specific
+	/// snapshot directory is requested and a recent batch exists, or restores the specified/newest
+	/// verified pre-change snapshot live through <c>macrodeck-mcp/1</c> (zero disk writes, zero restart).
+	/// </summary>
+	public Task<SnapshotRestoreResult> RollbackLatestOrSnapshotAsync(
+		string? snapshotDirectory = null,
+		CancellationToken cancellationToken = default) =>
+		ExecuteSerializedAsync(
 			async ct =>
 			{
-				var inspection = await InspectHostAsync(ct).ConfigureAwait(false);
-				var (prepared, request) = await prepareAsync(inspection, ct).ConfigureAwait(false);
-				var applyResult = await _applyCoordinator
-					.ApplyDeckUpdateUnlockedAsync(
-						request,
-						reloadProbeAsync is null ? null : probeCt => reloadProbeAsync(prepared, probeCt),
-						faultHook: null,
-						simulateProcessCrashOnFault: false,
-						ct)
+				if (string.IsNullOrWhiteSpace(snapshotDirectory) && _liveMcpApplier.LatestBatchId is not null)
+				{
+					var undo = await _liveMcpApplier.UndoLatestBatchAsync(batchId: null, ct).ConfigureAwait(false);
+					if (undo.Undone)
+					{
+						var undoneBatch = undo.BatchId ?? "latest";
+						await _auditLogger
+							.RecordRollbackAsync(
+								operation: "rollback",
+								applyId: undoneBatch,
+								snapshotId: undoneBatch,
+								outcome: "rolled-back",
+								verifiedZeroExclusions: true,
+								detail: $"Reverted batch '{undoneBatch}' live via official macrodeck-mcp/1 undo.",
+								cancellationToken: ct)
+							.ConfigureAwait(false);
+
+						return new SnapshotRestoreResult(
+							SnapshotId: undoneBatch,
+							RestoredItemCount: 1,
+							DeletedOrphanedItemCount: 0,
+							AppliedBatchIds: [undoneBatch],
+							UsedOfficialUndo: true,
+							VerifiedZeroExclusions: true);
+					}
+				}
+
+				var targetDir = snapshotDirectory;
+				if (string.IsNullOrWhiteSpace(targetDir))
+				{
+					var dirs = _snapshotStore.ListSnapshotDirectories();
+					if (dirs.Count == 0)
+					{
+						throw new FileNotFoundException("No local pre-change snapshots are available to roll back to.");
+					}
+
+					targetDir = dirs[0];
+				}
+
+				var (manifest, items) = await _snapshotStore.LoadSnapshotItemsAsync(targetDir, ct).ConfigureAwait(false);
+				var restore = await _liveMcpApplier.ApplyRestoreSnapshotAsync(items, ct).ConfigureAwait(false);
+
+				await _auditLogger
+					.RecordRollbackAsync(
+						operation: "rollback",
+						applyId: restore.BatchIds.Count > 0 ? restore.BatchIds[0] : null,
+						snapshotId: manifest.SnapshotId,
+						outcome: "rolled-back",
+						verifiedZeroExclusions: true,
+						detail: $"Restored {restore.RestoredItemCount} entities ({restore.DeletedStaleCount} stale removed) live from snapshot '{manifest.SnapshotId}'.",
+						cancellationToken: ct)
 					.ConfigureAwait(false);
 
-				return (prepared, applyResult);
+				return new SnapshotRestoreResult(
+					SnapshotId: manifest.SnapshotId,
+					RestoredItemCount: restore.RestoredItemCount,
+					DeletedOrphanedItemCount: restore.DeletedStaleCount,
+					AppliedBatchIds: restore.BatchIds,
+					UsedOfficialUndo: false,
+					VerifiedZeroExclusions: true);
 			},
 			cancellationToken);
 
-	/// <summary>
-	/// Validates the host schema (INV-5), captures a pre-change snapshot (INV-1), applies syncable updates
-	/// atomically through staging with automatic rollback on interruption (INV-3), and records OKR-1/OKR-2 telemetry.
-	/// </summary>
-	public Task<DeckApplyResult> ApplyDeckUpdateAsync(
-		StagedDeckUpdateRequest request,
-		Func<CancellationToken, Task<ApplyReloadOutcome>>? reloadProbeAsync = null,
-		CancellationToken cancellationToken = default) =>
-		_applyCoordinator.ApplyDeckUpdateAsync(request, reloadProbeAsync, cancellationToken);
-
-	/// <summary>
-	/// Explicitly restores Macro Deck's syncable <c>data/</c> directory from a verified pre-change snapshot
-	/// while leaving excluded host files untouched (INV-3, INV-4).
-	/// </summary>
-	public Task<SnapshotRestoreResult> RollbackFromSnapshotAsync(
-		string snapshotDirectory,
-		CancellationToken cancellationToken = default) =>
-		_applyCoordinator.RollbackFromSnapshotAsync(snapshotDirectory, cancellationToken);
-
-	/// <summary>
-	/// Recovers any incomplete apply journals left behind by a mid-apply crash or interruption (INV-3).
-	/// </summary>
-	public Task<InterruptedApplyRecoveryResult> RecoverInterruptedAppliesAsync(
-		CancellationToken cancellationToken = default) =>
-		_applyCoordinator.RecoverInterruptedAppliesAsync(cancellationToken);
-
-	internal Task<(InterruptedApplyRecoveryResult Result, bool AnyAuditAttempted, bool AllAuditWritesPersisted)>
-		RecoverInterruptedAppliesWithAuditAsync(CancellationToken cancellationToken = default) =>
-		_applyCoordinator.RecoverInterruptedAppliesWithAuditAsync(cancellationToken);
+	public void Dispose() => _operationGate.Dispose();
 }

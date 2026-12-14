@@ -3,15 +3,10 @@ using System.Text.RegularExpressions;
 namespace DeckSyncVault.Plugin.HostStorage;
 
 /// <summary>
-/// Represents a single syncable file enumerated under Macro Deck's <c>data/</c> directory.
-/// </summary>
-public sealed record SyncableFileEntry(
-	string FullPath,
-	string RelativePathUnderData,
-	long SizeBytes);
-
-/// <summary>
-/// Enforces INV-4 by excluding machine-local identity directories, credentials, logs, and secret tables.
+/// Enforces INV-4 by restricting syncable entity paths strictly to official Macro Deck API entities
+/// (<c>profiles/</c>, <c>automations/</c>, <c>scripts/</c>, <c>variables/</c>), excluding all
+/// other plugins' data (<c>integration-data/</c>), secrets, credentials, and host internals, and scanning
+/// text content for recognizable secret material.
 /// </summary>
 public static partial class HostExclusionPolicy
 {
@@ -21,46 +16,15 @@ public static partial class HostExclusionPolicy
 	private static readonly StringComparer PathComparer = StringComparer.OrdinalIgnoreCase;
 
 	/// <summary>
-	/// Top-level host directories excluded from every sync payload and snapshot.
-	/// </summary>
-	public static IReadOnlySet<string> ExcludedHostRootDirectories { get; } = new HashSet<string>(PathComparer)
-	{
-		"keys",
-		"companion-app",
-		"config",
-		"logs",
-		"backups",
-		"platform-tools",
-		"plugins",
-		"resources",
-		"store",
-	};
-
-	/// <summary>
-	/// Host database tables containing local credentials, devices, tokens, or registrations (INV-4).
-	/// </summary>
-	public static IReadOnlySet<string> ExcludedDatabaseTables { get; } = new HashSet<string>(PathComparer)
-	{
-		"app_user",
-		"device",
-		"secret",
-		"refresh_token",
-		"plugin_access_token",
-		"mcp_access_token",
-		"plugin_registration",
-	};
-
-	/// <summary>
-	/// Allowed syncable prefixes relative to Macro Deck's <c>data/</c> directory.
+	/// Allowed canonical syncable prefixes captured and applied exclusively via <c>macrodeck-mcp/1</c>.
+	/// Other plugins' <c>integration-data/</c> and internal host folders are strictly excluded.
 	/// </summary>
 	public static IReadOnlyList<string> SyncableDataPrefixes { get; } =
 	[
 		"profiles/",
 		"automations/",
-		"fonts/",
-		"icons/packs/",
-		"integration-data/",
 		"scripts/",
+		"variables/",
 	];
 
 	private static readonly HashSet<string> ExcludedPathSegments = new(PathComparer)
@@ -70,6 +34,7 @@ public static partial class HostExclusionPolicy
 		"config",
 		"logs",
 		"backups",
+		"integration-data",
 		"secret-approvals",
 		".git",
 		".macrodeck-dev-state",
@@ -124,70 +89,7 @@ public static partial class HostExclusionPolicy
 	};
 
 	/// <summary>
-	/// Enumerates all syncable files under <paramref name="dataDirectory"/> in deterministic ordinal order,
-	/// enforcing INV-4 exclusions and skipping symbolic links or reparse-point directories and files.
-	/// </summary>
-	public static IReadOnlyList<SyncableFileEntry> EnumerateSyncableFiles(string dataDirectory)
-	{
-		if (!Directory.Exists(dataDirectory))
-		{
-			throw new HostDataNotFoundException($"Macro Deck 'data' directory was not found at '{dataDirectory}'.");
-		}
-
-		var normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataDirectory));
-		var rootInfo = new DirectoryInfo(normalizedRoot);
-		if (IsReparseOrSymlink(rootInfo))
-		{
-			throw new HostDataNotFoundException($"Macro Deck 'data' directory at '{normalizedRoot}' is a reparse point.");
-		}
-
-		var results = new List<SyncableFileEntry>();
-		var pendingDirectories = new Stack<DirectoryInfo>();
-		pendingDirectories.Push(rootInfo);
-
-		while (pendingDirectories.Count > 0)
-		{
-			var currentDirectory = pendingDirectories.Pop();
-
-			foreach (var subDirectory in currentDirectory.EnumerateDirectories())
-			{
-				if (IsReparseOrSymlink(subDirectory) || !IsPathInsideRoot(subDirectory.FullName, normalizedRoot))
-				{
-					continue;
-				}
-
-				var relativeDir = NormalizeRelativePath(Path.GetRelativePath(normalizedRoot, subDirectory.FullName));
-				if (HasExcludedDirectorySegment(relativeDir, isUnderDataPrefix: true))
-				{
-					continue;
-				}
-
-				pendingDirectories.Push(subDirectory);
-			}
-
-			foreach (var fileInfo in currentDirectory.EnumerateFiles())
-			{
-				if (IsReparseOrSymlink(fileInfo) || !IsPathInsideRoot(fileInfo.FullName, normalizedRoot))
-				{
-					continue;
-				}
-
-				var relativePath = NormalizeRelativePath(Path.GetRelativePath(normalizedRoot, fileInfo.FullName));
-				if (!IsSyncableDataRelativePath(relativePath))
-				{
-					continue;
-				}
-
-				results.Add(new SyncableFileEntry(fileInfo.FullName, relativePath, fileInfo.Length));
-			}
-		}
-
-		results.Sort(static (left, right) => string.CompareOrdinal(left.RelativePathUnderData, right.RelativePathUnderData));
-		return results;
-	}
-
-	/// <summary>
-	/// Returns <see langword="true"/> if a relative path under <c>data/</c> is allowed in syncable state and snapshots.
+	/// Returns <see langword="true"/> if a canonical relative entity path is allowed in syncable state and snapshots.
 	/// </summary>
 	public static bool IsSyncableDataRelativePath(string relativePathUnderData)
 	{
@@ -217,7 +119,7 @@ public static partial class HostExclusionPolicy
 			return false;
 		}
 
-		return !ContainsExcludedSegmentOrFile(normalized, isUnderDataPrefix: true);
+		return !ContainsExcludedSegmentOrFile(normalized);
 	}
 
 	/// <summary>
@@ -264,6 +166,13 @@ public static partial class HostExclusionPolicy
 	/// Returns <see langword="true"/> when <paramref name="content"/> contains recognizable secret material such as
 	/// PEM private keys, cloud access keys, or token literals.
 	/// </summary>
+	public static bool ContainsPotentialSecret(ReadOnlySpan<char> content) =>
+		ContainsSensitiveContent(content);
+
+	/// <summary>
+	/// Returns <see langword="true"/> when <paramref name="content"/> contains recognizable secret material such as
+	/// PEM private keys, cloud access keys, or token literals.
+	/// </summary>
 	public static bool ContainsSensitiveContent(ReadOnlySpan<char> content)
 	{
 		if (content.IsEmpty)
@@ -281,7 +190,7 @@ public static partial class HostExclusionPolicy
 	}
 
 	/// <summary>
-	/// Streams a text stream in bounded overlapping chunks so arbitrarily large files are scanned for secret patterns
+	/// Streams a text stream in bounded overlapping chunks so arbitrarily large payloads are scanned for secret patterns
 	/// without unbounded memory allocation.
 	/// </summary>
 	public static async Task<bool> ContainsSensitiveContentAsync(
@@ -353,44 +262,7 @@ public static partial class HostExclusionPolicy
 		return false;
 	}
 
-	private static bool IsReparseOrSymlink(FileSystemInfo info) =>
-		info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.LinkTarget is not null;
-
-	private static bool IsPathInsideRoot(string candidatePath, string normalizedRoot)
-	{
-		var fullCandidate = Path.GetFullPath(candidatePath);
-		return fullCandidate.StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-	}
-
-	private static bool HasExcludedDirectorySegment(string normalizedDirectoryPath, bool isUnderDataPrefix)
-	{
-		var segments = normalizedDirectoryPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-		return HasExcludedDirectorySegment(segments, segments.Length, isUnderDataPrefix);
-	}
-
-	private static bool HasExcludedDirectorySegment(string[] segments, int directorySegmentCount, bool isUnderDataPrefix)
-	{
-		for (var i = 0; i < directorySegmentCount; i++)
-		{
-			if (ExcludedPathSegments.Contains(segments[i]))
-			{
-				return true;
-			}
-
-			if (isUnderDataPrefix &&
-				i == 0 &&
-				segments[0].Equals("icons", StringComparison.OrdinalIgnoreCase) &&
-				directorySegmentCount > 1 &&
-				segments[1].Equals("staging", StringComparison.OrdinalIgnoreCase))
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	private static bool ContainsExcludedSegmentOrFile(string normalizedPath, bool isUnderDataPrefix)
+	private static bool ContainsExcludedSegmentOrFile(string normalizedPath)
 	{
 		var segments = normalizedPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
 		if (segments.Length == 0)
@@ -398,9 +270,12 @@ public static partial class HostExclusionPolicy
 			return true;
 		}
 
-		if (HasExcludedDirectorySegment(segments, segments.Length - 1, isUnderDataPrefix))
+		for (var i = 0; i < segments.Length - 1; i++)
 		{
-			return true;
+			if (ExcludedPathSegments.Contains(segments[i]))
+			{
+				return true;
+			}
 		}
 
 		var fileName = segments[^1];

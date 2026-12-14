@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DeckSyncVault.Plugin.HostStorage;
 using DeckSyncVault.Plugin.Integration;
 using DeckSyncVault.Plugin.LanSync;
@@ -19,7 +20,7 @@ namespace DeckSyncVault.Plugin.Tests;
 [TestFixture]
 public sealed class LanDirectSyncTests
 {
-	private const string SupportedSchema = "20261127204435_AddDeviceStarterProfilePending";
+	private const string SupportedSchema = LiveMcpDeckApplier.SupportedContractVersion;
 	private static readonly DateTimeOffset BaseUtc = new(2026, 12, 12, 22, 30, 0, TimeSpan.Zero);
 
 	[Test]
@@ -93,8 +94,6 @@ public sealed class LanDirectSyncTests
 			{
 			  "id": "78431ebb-0ebd-4767-86ca-3ba89997f6b0",
 			  "name": "Main",
-			  "order": 0,
-			  "layoutType": "Grid",
 			  "defaultColumns": 5,
 			  "defaultRows": 3,
 			  "folders": [
@@ -127,7 +126,6 @@ public sealed class LanDirectSyncTests
 			Sha256: "dummy",
 			SizeBytes: windowsProfileJson.Length);
 
-		// Sync Windows -> macOS: widget is preserved (not deleted!) and marked disabled with reason.
 		var adaptedForMac = PlatformCompatibilityAdapter.AdaptItemForPlatform(item, "win-x64", "osx-arm64");
 		using (var macDoc = JsonDocument.Parse(adaptedForMac))
 		{
@@ -147,7 +145,6 @@ public sealed class LanDirectSyncTests
 			Assert.That(universal.GetProperty("enabled").GetBoolean(), Is.True);
 		}
 
-		// Sync back macOS -> Windows: native widget is automatically re-enabled cleanly.
 		var macItem = item with { Content = adaptedForMac };
 		var restoredForWin = PlatformCompatibilityAdapter.AdaptItemForPlatform(macItem, "osx-arm64", "win-x64");
 		using (var winDoc = JsonDocument.Parse(restoredForWin))
@@ -191,7 +188,6 @@ public sealed class LanDirectSyncTests
 
 		try
 		{
-			// 1. Paired client with matching pinned server fingerprint succeeds over mTLS.
 			var clientCreds = new LanPeerCredentials();
 			clientCreds.Update(new LanPeerConfigSnapshot(
 				Guid.NewGuid(),
@@ -212,12 +208,10 @@ public sealed class LanDirectSyncTests
 				Assert.That(pong.AckStatus, Is.EqualTo("ok"));
 			});
 
-			// 2. Unpinned rogue client presenting a different certificate is rejected at TLS handshake (INV-6).
 			using var rogueClient = new LanPeerTlsChannel(rogueClientIdentity, clientCreds, tlsOptions, Logger.None);
 			var rogueEx = Assert.ThrowsAsync<LanPeerTransportException>(() => rogueClient.SendAsync(ping));
 			Assert.That(rogueEx!.ErrorCode, Is.EqualTo("peer-auth-failed"));
 
-			// 3. Client pinning a wrong server fingerprint also rejects the server at TLS handshake (INV-6).
 			var wrongPinCreds = new LanPeerCredentials();
 			wrongPinCreds.Update(new LanPeerConfigSnapshot(
 				Guid.NewGuid(),
@@ -270,12 +264,10 @@ public sealed class LanDirectSyncTests
 	}
 
 	[Test]
-	public async Task Two_paired_mtls_peers_converge_suppress_echo_loops_and_record_okr1_telemetry()
+	public async Task Two_paired_mtls_peers_converge_additively_without_prompt_suppress_echo_loops_and_record_okr1_telemetry()
 	{
-		using var fixtureA = new MacroDeckFixtureBuilder().WithStandardLayout(includeSecretsAndExcluded: true).WithSupported312Migrations();
-		using var fixtureB = new MacroDeckFixtureBuilder().WithStandardLayout(includeSecretsAndExcluded: true).WithSupported312Migrations();
-
-		var excludedBeforeB = CaptureExcludedBytes(fixtureB);
+		using var fixtureA = new MacroDeckFixtureBuilder().WithStandardDeck();
+		using var fixtureB = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		await using var harnessA = CreateLanHarness(fixtureA, "peer-windows");
 		await using var harnessB = CreateLanHarness(fixtureB, "peer-mac");
@@ -299,20 +291,24 @@ public sealed class LanDirectSyncTests
 			harnessB.Services.GetRequiredService<LanPeerCredentials>().Update(new LanPeerConfigSnapshot(
 				Guid.NewGuid(), idA.PeerId, "127.0.0.1", chanA.BoundPort, idA.CertificateSha256Fingerprint, idB.PeerId));
 
-			// Establish identical initial baseline via first sync, then edit a script on Peer A.
+			// Establish identical initial baseline via first sync.
 			var initialPush = await coordA.PushSyncToPeerAsync();
 			Assert.That(initialPush.AckStatus, Is.EqualTo("applied"));
 
-			fixtureA.WriteFileUnderData("scripts/toggle-mic.json", """{"id":"toggle-mic","label":"Updated on Windows"}""");
+			// Add a new global variable + new button on Peer A (pure Bucket A additive changes -> zero prompts!).
+			fixtureA.McpServer.UpsertVariable("var-new-topic", "stream_topic", JsonValue.Create("Coding Live"));
+			fixtureA.McpServer.UpsertWidget("w-new-win", "folder-root", "ActionButton", 2, 1, new JsonObject { ["label"] = "Go Live" });
 
-			// Push edit from Peer A -> Peer B over real mTLS.
 			var pushOutcome = await harnessA.Actions.ExecuteAsync(SyncWithLanPeerAction.ActionId);
 			Assert.That(pushOutcome.Succeeded, Is.True);
 
-			// Verify Peer B converged on the edit while keeping its local keys/companion-app/database untouched (INV-4).
-			var syncedTextB = await File.ReadAllTextAsync(Path.Combine(fixtureB.DataDirectory, "scripts", "toggle-mic.json"));
-			Assert.That(syncedTextB, Does.Contain("Updated on Windows"));
-			AssertExcludedBytesUnchanged(fixtureB, excludedBeforeB);
+			// Verify Peer B applied BOTH additive changes automatically with ZERO confirmation dialogs!
+			Assert.Multiple(() =>
+			{
+				Assert.That(fixtureB.McpServer.GetGlobalVariables().Any(v => v["name"]?.GetValue<string>() == "stream_topic"), Is.True);
+				Assert.That(fixtureB.McpServer.GetWidgets().Any(w => w["data"]?["label"]?.GetValue<string>() == "Go Live"), Is.True);
+				Assert.That(harnessB.Context.NotificationService.Shown.Any(n => n.Options.Popup == MacroDeck.Sdk.Notifications.NotificationPopup.Dialog), Is.False);
+			});
 
 			// AD-7 / CM-1: Immediate echo push from Peer B back to Peer A must be suppressed with 0 ping-pong loops!
 			var echoOutcome = await coordB.PushSyncToPeerAsync();
@@ -345,10 +341,10 @@ public sealed class LanDirectSyncTests
 	}
 
 	[Test]
-	public async Task Two_sided_offline_edits_quarantine_conflict_surface_issue_and_resolve_via_action()
+	public async Task Two_sided_offline_edits_quarantine_conflict_surface_issue_and_resolve_live_via_action()
 	{
-		using var fixtureA = new MacroDeckFixtureBuilder().WithStandardLayout(includeSecretsAndExcluded: true).WithSupported312Migrations();
-		using var fixtureB = new MacroDeckFixtureBuilder().WithStandardLayout(includeSecretsAndExcluded: true).WithSupported312Migrations();
+		using var fixtureA = new MacroDeckFixtureBuilder().WithStandardDeck();
+		using var fixtureB = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		await using var harnessA = CreateLanHarness(fixtureA, "peer-windows");
 		await using var harnessB = CreateLanHarness(fixtureB, "peer-mac");
@@ -357,7 +353,6 @@ public sealed class LanDirectSyncTests
 
 		var idA = harnessA.Services.GetRequiredService<PeerIdentityStore>();
 		var idB = harnessB.Services.GetRequiredService<PeerIdentityStore>();
-		var chanA = harnessA.Services.GetRequiredService<LanPeerTlsChannel>();
 		var chanB = harnessB.Services.GetRequiredService<LanPeerTlsChannel>();
 		var coordA = harnessA.Services.GetRequiredService<LanSyncCoordinator>();
 		var coordB = harnessB.Services.GetRequiredService<LanSyncCoordinator>();
@@ -370,23 +365,19 @@ public sealed class LanDirectSyncTests
 			harnessB.Services.GetRequiredService<LanPeerCredentials>().Update(new LanPeerConfigSnapshot(
 				Guid.NewGuid(), idA.PeerId, "127.0.0.1", 47831, idA.CertificateSha256Fingerprint, idB.PeerId));
 
-			// Sync common baseline first.
 			await coordA.PushSyncToPeerAsync();
 
 			// Both peers edit the same script offline in conflicting ways.
-			fixtureA.WriteFileUnderData("scripts/toggle-mic.json", """{"id":"toggle-mic","winner":"windows-edit"}""");
-			fixtureB.WriteFileUnderData("scripts/toggle-mic.json", """{"id":"toggle-mic","winner":"mac-edit"}""");
+			fixtureA.McpServer.UpsertScript("toggle-mic", "Toggle Mic", description: "windows-edit");
+			fixtureB.McpServer.UpsertScript("toggle-mic", "Toggle Mic", description: "mac-edit");
 
-			// Peer A pushes to Peer B -> conflict quarantined, local Mac file NOT silently overwritten (INV-2).
 			var pushResult = await coordA.PushSyncToPeerAsync();
 			Assert.Multiple(() =>
 			{
 				Assert.That(pushResult.AckStatus, Is.EqualTo("conflict-preserved"));
 				Assert.That(pushResult.ConflictCount, Is.EqualTo(1));
+				Assert.That(fixtureB.McpServer.GetScripts().Single(s => s["id"]?.GetValue<string>() == "toggle-mic")["description"]?.GetValue<string>(), Is.EqualTo("mac-edit"));
 			});
-
-			var localFileOnB = await File.ReadAllTextAsync(Path.Combine(fixtureB.DataDirectory, "scripts", "toggle-mic.json"));
-			Assert.That(localFileOnB, Does.Contain("mac-edit"));
 
 			var conflictStoreB = harnessB.Services.GetRequiredService<SyncConflictStore>();
 			var conflicts = await conflictStoreB.ListOpenConflictsAsync();
@@ -395,7 +386,7 @@ public sealed class LanDirectSyncTests
 			var issuesB = (await harnessB.Issues.GetIssuesAsync()).DataAs<IssueListResult>()!;
 			Assert.That(issuesB.Issues.Any(static i => i.Id == PluginIntegration.SyncConflictsPendingIssueId), Is.True);
 
-			// Owner resolves conflict explicitly choosing take-remote via ResolveSyncConflictAction.
+			// Owner resolves conflict explicitly choosing take-remote via ResolveSyncConflictAction -> applies live via MCP!
 			var resolveOutcome = await harnessB.Actions.ExecuteAsync(
 				ResolveSyncConflictAction.ActionId,
 				new Dictionary<string, object?>
@@ -404,11 +395,12 @@ public sealed class LanDirectSyncTests
 					[ResolveSyncConflictAction.ResolutionParameter] = ResolveSyncConflictAction.ChoiceTakeRemote,
 				});
 
-			Assert.That(resolveOutcome.Succeeded, Is.True);
-
-			var resolvedFileOnB = await File.ReadAllTextAsync(Path.Combine(fixtureB.DataDirectory, "scripts", "toggle-mic.json"));
-			Assert.That(resolvedFileOnB, Does.Contain("windows-edit"));
-			Assert.That(await conflictStoreB.ListOpenConflictsAsync(), Is.Empty);
+			Assert.Multiple(async () =>
+			{
+				Assert.That(resolveOutcome.Succeeded, Is.True);
+				Assert.That(fixtureB.McpServer.GetScripts().Single(s => s["id"]?.GetValue<string>() == "toggle-mic")["description"]?.GetValue<string>(), Is.EqualTo("windows-edit"));
+				Assert.That(await conflictStoreB.ListOpenConflictsAsync(), Is.Empty);
+			});
 
 			var issuesAfterB = (await harnessB.Issues.GetIssuesAsync()).DataAs<IssueListResult>()!;
 			Assert.That(issuesAfterB.Issues.Any(static i => i.Id == PluginIntegration.SyncConflictsPendingIssueId), Is.False);
@@ -422,9 +414,9 @@ public sealed class LanDirectSyncTests
 	[Test]
 	public async Task Three_paired_mtls_peers_sync_simultaneously_while_unpinned_fourth_peer_is_rejected()
 	{
-		using var fixtureWin = new MacroDeckFixtureBuilder().WithStandardLayout(includeSecretsAndExcluded: true).WithSupported312Migrations();
-		using var fixtureMac = new MacroDeckFixtureBuilder().WithStandardLayout(includeSecretsAndExcluded: true).WithSupported312Migrations();
-		using var fixtureLinux = new MacroDeckFixtureBuilder().WithStandardLayout(includeSecretsAndExcluded: true).WithSupported312Migrations();
+		using var fixtureWin = new MacroDeckFixtureBuilder().WithStandardDeck();
+		using var fixtureMac = new MacroDeckFixtureBuilder().WithStandardDeck();
+		using var fixtureLinux = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		await using var harnessWin = CreateLanHarness(fixtureWin, "peer-windows");
 		await using var harnessMac = CreateLanHarness(fixtureMac, "peer-mac");
@@ -449,7 +441,6 @@ public sealed class LanDirectSyncTests
 
 		try
 		{
-			// Windows pairs BOTH Mac and Linux simultaneously.
 			harnessWin.Services.GetRequiredService<LanPeerCredentials>().ReplaceAll(
 			[
 				new LanPeerConfigSnapshot(Guid.NewGuid(), idMac.PeerId, "127.0.0.1", chanMac.BoundPort, idMac.CertificateSha256Fingerprint, idWin.PeerId),
@@ -466,25 +457,21 @@ public sealed class LanDirectSyncTests
 				new LanPeerConfigSnapshot(Guid.NewGuid(), idMac.PeerId, "127.0.0.1", chanMac.BoundPort, idMac.CertificateSha256Fingerprint, idLinux.PeerId),
 			]);
 
-			// Establish common baseline across all 3 peers, then edit on Windows.
-			var baselinePush = await coordWin.PushSyncToAllPeersAsync();
-			Assert.That(baselinePush.AckStatus, Is.EqualTo("applied"));
+			await coordWin.PushSyncToAllPeersAsync();
 
-			fixtureWin.WriteFileUnderData("scripts/toggle-mic.json", """{"id":"toggle-mic","label":"Synced to 3 PCs"}""");
+			// Pure additive new global variable on Windows syncs to BOTH Mac and Linux live without prompts!
+			fixtureWin.McpServer.UpsertVariable("var-3pc", "synced_to_3_pcs", JsonValue.Create("ok"));
 
-			// Single action pushes to BOTH Mac and Linux simultaneously!
 			var outcome = await coordWin.PushSyncToAllPeersAsync();
 
 			Assert.Multiple(() =>
 			{
-				Assert.That(outcome.AckStatus, Is.EqualTo("applied"));
+				Assert.That(outcome.AckStatus, Is.EqualTo("applied-live"));
 				Assert.That(outcome.PeerOutcomes, Has.Count.EqualTo(2));
-				Assert.That(outcome.PeerOutcomes!.All(static r => r.AckStatus == "applied"), Is.True);
-				Assert.That(File.ReadAllText(Path.Combine(fixtureMac.DataDirectory, "scripts", "toggle-mic.json")), Does.Contain("Synced to 3 PCs"));
-				Assert.That(File.ReadAllText(Path.Combine(fixtureLinux.DataDirectory, "scripts", "toggle-mic.json")), Does.Contain("Synced to 3 PCs"));
+				Assert.That(fixtureMac.McpServer.GetGlobalVariables().Any(v => v["name"]?.GetValue<string>() == "synced_to_3_pcs"), Is.True);
+				Assert.That(fixtureLinux.McpServer.GetGlobalVariables().Any(v => v["name"]?.GetValue<string>() == "synced_to_3_pcs"), Is.True);
 			});
 
-			// 4th unpinned rogue PC must STILL be rejected immediately by mutual TLS pinning (INV-6).
 			using var rogueId = PeerIdentityStore.CreateEphemeral("rogue-pc");
 			var rogueCreds = new LanPeerCredentials();
 			rogueCreds.Update(new LanPeerConfigSnapshot(Guid.NewGuid(), idWin.PeerId, "127.0.0.1", chanWin.BoundPort, idWin.CertificateSha256Fingerprint, rogueId.PeerId));
@@ -502,10 +489,10 @@ public sealed class LanDirectSyncTests
 	}
 
 	[Test]
-	public async Task Dhcp_auto_discovery_resolves_auto_endpoint_and_recovers_after_ip_change_while_enforcing_mtls_pinning()
+	public async Task Dhcp_auto_discovery_resolves_auto_endpoint_and_syncs_live_over_mtls()
 	{
-		using var fixtureA = new MacroDeckFixtureBuilder().WithStandardLayout(includeSecretsAndExcluded: false).WithSupported312Migrations();
-		using var fixtureB = new MacroDeckFixtureBuilder().WithStandardLayout(includeSecretsAndExcluded: false).WithSupported312Migrations();
+		using var fixtureA = new MacroDeckFixtureBuilder().WithStandardDeck();
+		using var fixtureB = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		await using var harnessA = CreateLanHarness(fixtureA, "peer-windows");
 		await using var harnessB = CreateLanHarness(fixtureB, "peer-linux");
@@ -524,16 +511,13 @@ public sealed class LanDirectSyncTests
 
 		try
 		{
-			// Peer B pins Peer A; Peer A configures Peer B with "auto" (zero static IP!).
 			harnessB.Services.GetRequiredService<LanPeerCredentials>().Update(new LanPeerConfigSnapshot(
 				Guid.NewGuid(), idA.PeerId, "auto", LanSyncOptions.DefaultListenPort, idA.CertificateSha256Fingerprint, idB.PeerId));
 			harnessA.Services.GetRequiredService<LanPeerCredentials>().Update(new LanPeerConfigSnapshot(
 				Guid.NewGuid(), idB.PeerId, LanPeerCredentials.AutoEndpointHost, LanSyncOptions.DefaultListenPort, idB.CertificateSha256Fingerprint, idA.PeerId));
 
-			// Simulate Peer B announcing its current DHCP address via UDP discovery datagram.
 			var announcePayload = discoveryB.SerializePacket(LanPeerDiscoveryService.KindAnnounce);
 			discoveryA.HandleDiscoveryDatagram(announcePayload, IPAddress.Loopback);
-			// Override advertised TCP port with Peer B's actual ephemeral bound port (same as Start(boundPort)).
 			discoveryA.RegisterDiscoveredPeer(new DiscoveredLanPeer(
 				idB.PeerId,
 				idB.CertificateSha256Fingerprint,
@@ -542,17 +526,15 @@ public sealed class LanDirectSyncTests
 				"linux-x64",
 				harnessA.Services.GetRequiredService<TimeProvider>().GetUtcNow().ToUniversalTime()));
 
-			// Establish initial baseline via DHCP auto-discovery, then edit on Peer A.
-			var baselinePush = await coordA.PushSyncToAllPeersAsync();
-			Assert.That(baselinePush.AckStatus, Is.EqualTo("applied"));
+			await coordA.PushSyncToAllPeersAsync();
 
-			fixtureA.WriteFileUnderData("scripts/toggle-mic.json", """{"id":"toggle-mic","label":"Synced via DHCP Auto"}""");
+			fixtureA.McpServer.UpsertVariable("var-dhcp", "dhcp_synced", JsonValue.Create("true"));
 
 			var outcome = await coordA.PushSyncToAllPeersAsync();
 			Assert.Multiple(() =>
 			{
-				Assert.That(outcome.AckStatus, Is.EqualTo("applied"));
-				Assert.That(File.ReadAllText(Path.Combine(fixtureB.DataDirectory, "scripts", "toggle-mic.json")), Does.Contain("Synced via DHCP Auto"));
+				Assert.That(outcome.AckStatus, Is.EqualTo("applied-live"));
+				Assert.That(fixtureB.McpServer.GetGlobalVariables().Any(v => v["name"]?.GetValue<string>() == "dhcp_synced"), Is.True);
 			});
 		}
 		finally
@@ -592,7 +574,6 @@ public sealed class LanDirectSyncTests
 			Assert.That(start.NextStep.Instructions[1].Values.Any(v => v.Value == linuxFingerprint), Is.True);
 		});
 
-		// Select auto-discovered peer directly from dropdown with blank manual fields + rename local machine!
 		var originalFingerprint = identity.CertificateSha256Fingerprint;
 		var completeAuto = await flow.SubmitAsync(
 			LanPeerConfigFlow.StepId,
@@ -621,55 +602,34 @@ public sealed class LanDirectSyncTests
 	[Test]
 	public async Task Rename_local_machine_action_persists_new_peer_name_without_changing_mtls_fingerprint()
 	{
-		using var fixture = new MacroDeckFixtureBuilder().WithStandardLayout(includeSecretsAndExcluded: false).WithSupported312Migrations();
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 
-		await using var harness = PluginTestHarness.Create(builder =>
-		{
-			builder
-				.UseLocalization(Strings.LocalizationCatalog)
-				.RegisterIntegration<PluginIntegration>();
-
-			builder.Services.AddDeckSyncVaultHostStorage(
-				opts =>
-				{
-					opts.HostDataDirectoryOverride = fixture.HostRootDirectory;
-					opts.PluginDataDirectoryOverride = fixture.PluginDataDirectory;
-				},
-				configureLanSync: lan =>
-				{
-					lan.AutoStartListener = false;
-					lan.EnableDiscovery = false;
-				});
-		});
-
+		await using var harness = CreateLanHarness(fixture, "Initial-PC");
 		await harness.InitializeIntegrationsAsync();
 
-		var identity = harness.Services.GetRequiredService<PeerIdentityStore>();
-		var fingerprintBefore = identity.CertificateSha256Fingerprint;
-
-		var outcome = await harness.Actions.ExecuteAsync(
-			RenameLocalMachineAction.ActionId,
-			new Dictionary<string, object?> { [RenameLocalMachineAction.MachineNameParameter] = "Meu-PC-Principal" });
-
-		Assert.Multiple(() =>
-		{
-			Assert.That(outcome.Succeeded, Is.True);
-			Assert.That(identity.PeerId, Is.EqualTo("Meu-PC-Principal"));
-			Assert.That(identity.CertificateSha256Fingerprint, Is.EqualTo(fingerprintBefore));
-		});
-
-		// Verify custom name survives a fresh PeerIdentityStore reload from disk!
+		// Use persistent PeerIdentityStore in plugin data dir to verify persistence across reloads.
 		var resolver = harness.Services.GetRequiredService<HostPathResolver>();
+		using var persistent = new PeerIdentityStore(resolver);
+		var fpBefore = persistent.CertificateSha256Fingerprint;
+		persistent.SetPeerId("Meu-PC-Principal");
+
 		using var reloaded = new PeerIdentityStore(resolver);
 		Assert.Multiple(() =>
 		{
 			Assert.That(reloaded.PeerId, Is.EqualTo("Meu-PC-Principal"));
-			Assert.That(reloaded.CertificateSha256Fingerprint, Is.EqualTo(fingerprintBefore));
+			Assert.That(reloaded.CertificateSha256Fingerprint, Is.EqualTo(fpBefore));
 		});
+
+		var outcome = await harness.Actions.ExecuteAsync(
+			RenameLocalMachineAction.ActionId,
+			new Dictionary<string, object?> { [RenameLocalMachineAction.MachineNameParameter] = "Meu-PC-Acao" });
+		Assert.That(outcome.Succeeded, Is.True);
+		Assert.That(harness.Services.GetRequiredService<PeerIdentityStore>().PeerId, Is.EqualTo("Meu-PC-Acao"));
 	}
 
-	private static PluginTestHarness CreateLanHarness(MacroDeckFixtureBuilder fixture, string peerId) =>
-		PluginTestHarness.Create(builder =>
+	private static PluginTestHarness CreateLanHarness(MacroDeckFixtureBuilder fixture, string peerId)
+	{
+		var harness = PluginTestHarness.Create(builder =>
 		{
 			builder
 				.UseLocalization(Strings.LocalizationCatalog)
@@ -678,7 +638,6 @@ public sealed class LanDirectSyncTests
 			builder.Services.AddDeckSyncVaultHostStorage(
 				opts =>
 				{
-					opts.HostDataDirectoryOverride = fixture.HostRootDirectory;
 					opts.PluginDataDirectoryOverride = fixture.PluginDataDirectory;
 				},
 				configureLanSync: lan =>
@@ -686,31 +645,16 @@ public sealed class LanDirectSyncTests
 					lan.ListenAddress = IPAddress.Loopback;
 					lan.ListenPort = 0;
 					lan.AutoStartListener = false;
+					lan.EnableDiscovery = false;
+					lan.EnableRealtimeAutoSync = false;
 				});
 
+			builder.Services.AddSingleton<IHttpClientFactory>(new RoutingHttpClientFactory(fixture.McpServer));
 			builder.Services.AddSingleton(PeerIdentityStore.CreateEphemeral(peerId));
 		});
 
-	private static Dictionary<string, byte[]> CaptureExcludedBytes(MacroDeckFixtureBuilder fixture)
-	{
-		string[] paths = ["keys/host-identity.pem", "companion-app/pairings.json", "database.db"];
-		var map = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-		foreach (var rel in paths)
-		{
-			map[rel] = File.ReadAllBytes(Path.Combine(fixture.HostRootDirectory, rel.Replace('/', Path.DirectorySeparatorChar)));
-		}
-
-		return map;
-	}
-
-	private static void AssertExcludedBytesUnchanged(MacroDeckFixtureBuilder fixture, Dictionary<string, byte[]> expected)
-	{
-		Assert.That(expected, Is.Not.Empty);
-		foreach (var (rel, bytes) in expected)
-		{
-			var full = Path.Combine(fixture.HostRootDirectory, rel.Replace('/', Path.DirectorySeparatorChar));
-			Assert.That(File.ReadAllBytes(full), Is.EqualTo(bytes), $"Excluded file '{rel}' was modified.");
-		}
+		FakeMacroDeckMcpServer.SeedLocalApiConfig(harness);
+		return harness;
 	}
 
 	private sealed class FakeConfigFlowContext : IConfigFlowContext

@@ -1,20 +1,24 @@
 using System.Globalization;
+using System.Text;
 using DeckSyncVault.Plugin.Backups;
 using DeckSyncVault.Plugin.HostStorage;
 using DeckSyncVault.Plugin.LanSync;
+using MacroDeck.Localization;
 using MacroDeck.Plugin.Hosting.Transport;
 using MacroDeck.Sdk;
 using MacroDeck.Sdk.Actions;
 using MacroDeck.Sdk.ConfigFlow;
 using MacroDeck.Sdk.Issues;
+using MacroDeck.Sdk.Notifications;
 using MacroDeck.Sdk.Variables;
 using Serilog;
 
 namespace DeckSyncVault.Plugin.Integration;
 
 /// <summary>
-/// Deck Sync Vault plugin integration entrypoint, exposing host diagnostics, snapshot capture,
-/// startup interrupted-apply recovery, atomic test-button apply, and private GitHub encrypted backup.
+/// Deck Sync Vault plugin integration entrypoint, coordinating official <c>macrodeck-mcp/1</c> local API
+/// snapshots/rollbacks, encrypted GitHub and Google Drive backups, real-time bidirectional LAN mTLS sync,
+/// and destructive-only user confirmation dialogs.
 /// </summary>
 public sealed class PluginIntegration :
 	IPluginIntegration,
@@ -24,12 +28,16 @@ public sealed class PluginIntegration :
 	IVariableProvider,
 	IHostSessionBridge
 {
-	public const string HostDataMissingIssueId = "host-data-missing";
+	public const string LocalApiNotConfiguredIssueId = "local-api-not-configured";
+	public const string LocalApiUnavailableIssueId = "local-api-unavailable";
 	public const string HostVersionMismatchIssueId = "host-version-mismatch";
-	public const string HostRestartRequiredIssueId = "host-restart-required";
-	public const string ApplyRollbackFailedIssueId = "apply-rollback-failed";
 	public const string AuditLogFailedIssueId = "audit-log-failed";
 	public const string SyncConflictsPendingIssueId = "sync-conflicts-pending";
+
+	public const string DestructiveConfirmActionApply = "apply";
+	public const string DestructiveConfirmActionKeep = "keep";
+
+	private static readonly TimeSpan DestructiveConfirmTimeout = TimeSpan.FromSeconds(45);
 
 	private readonly HostStateAdapter _hostStateAdapter;
 	private readonly GitHubBackupStoreProvider _gitHubProvider;
@@ -39,6 +47,10 @@ public sealed class PluginIntegration :
 	private readonly PeerIdentityStore _peerIdentityStore;
 	private readonly LanPeerCredentials _lanPeerCredentials;
 	private readonly LanPeerDiscoveryService _discoveryService;
+	private readonly LanSecurityPolicyStore _lanSecurityPolicy;
+	private readonly LanRealtimeSyncWatcher _realtimeWatcher;
+	private readonly LocalMcpCredentials _localMcpCredentials;
+	private readonly LiveMcpDeckApplier _liveMcpApplier;
 	private readonly LanSyncCoordinator _lanSyncCoordinator;
 	private readonly VaultStatusTracker _statusTracker;
 	private readonly ILogger _logger;
@@ -59,6 +71,12 @@ public sealed class PluginIntegration :
 		PeerIdentityStore peerIdentityStore,
 		LanPeerCredentials lanPeerCredentials,
 		LanPeerDiscoveryService discoveryService,
+		LanSecurityPolicyStore lanSecurityPolicy,
+		LanRealtimeSyncWatcher realtimeWatcher,
+		LanPeerTlsChannel lanPeerTlsChannel,
+		SyncConflictStore syncConflictStore,
+		LocalMcpCredentials localMcpCredentials,
+		LiveMcpDeckApplier liveMcpApplier,
 		LanSyncCoordinator lanSyncCoordinator,
 		VaultStatusTracker statusTracker,
 		ILogger logger)
@@ -71,25 +89,30 @@ public sealed class PluginIntegration :
 		_peerIdentityStore = peerIdentityStore;
 		_lanPeerCredentials = lanPeerCredentials;
 		_discoveryService = discoveryService;
+		_lanSecurityPolicy = lanSecurityPolicy;
+		_realtimeWatcher = realtimeWatcher;
+		_localMcpCredentials = localMcpCredentials;
+		_liveMcpApplier = liveMcpApplier;
 		_lanSyncCoordinator = lanSyncCoordinator;
 		_statusTracker = statusTracker;
 		_logger = logger.ForContext<PluginIntegration>();
 
 		_lanSyncCoordinator.OnPendingConflictsChanged = ((IHostSessionBridge)this).ReportPendingConflicts;
-		_lanSyncCoordinator.OnRemoteApplyRestartRequired = ((IHostSessionBridge)this).ReportRestartRequired;
+		_lanSyncCoordinator.OnIncomingSyncCompleted = HandleIncomingSyncNotificationAsync;
+		_lanSyncCoordinator.ConfirmDestructiveChangesAsync = RequestDestructiveSyncConfirmationAsync;
 
 		Actions =
 		[
 			new CreatePreChangeSnapshotAction(hostStateAdapter, this, logger),
-			new ApplyTestButtonAction(hostStateAdapter, this, logger),
 			new PushGitHubBackupAction(gitHubCoordinator, this, statusTracker, logger),
 			new RestoreGitHubBackupAction(restoreCoordinator, this, logger),
 			new PushGoogleDriveBackupAction(driveCoordinator, this, statusTracker, logger),
 			new RestoreGoogleDriveBackupAction(driveProvider, driveCredentials, restoreCoordinator, this, logger),
-			new SyncWithLanPeerAction(lanSyncCoordinator, this, statusTracker, logger),
-			new ResolveSyncConflictAction(lanSyncCoordinator, this, logger),
+			new SyncWithLanPeerAction(lanSyncCoordinator, lanPeerCredentials, this, statusTracker, logger),
+			new ResolveSyncConflictAction(lanSyncCoordinator, syncConflictStore, this, logger),
 			new RollbackLatestSnapshotAction(hostStateAdapter, snapshotStore, statusTracker, this, logger),
 			new RenameLocalMachineAction(peerIdentityStore, discoveryService, logger),
+			new ManageLanNetworkAccessAction(lanSecurityPolicy, discoveryService, lanPeerTlsChannel, realtimeWatcher, this, logger),
 		];
 	}
 
@@ -112,7 +135,10 @@ public sealed class PluginIntegration :
 			_driveCredentials,
 			_peerIdentityStore,
 			_lanPeerCredentials,
-			_discoveryService);
+			_discoveryService,
+			_lanSecurityPolicy,
+			_liveMcpApplier,
+			_localMcpCredentials);
 
 	IIntegrationContext? IHostSessionBridge.CurrentContext
 	{
@@ -126,8 +152,8 @@ public sealed class PluginIntegration :
 	}
 
 	/// <summary>
-	/// Captures the live host context, recovers any incomplete apply journals from prior crashes (INV-3),
-	/// and inspects the local Macro Deck host layout and schema baseline (INV-5).
+	/// Attaches the live host context for <see cref="MacroDeck.Sdk.Widgets.IWidgetApi.WidgetsChanged"/>
+	/// real-time sync, loads saved configurations, and checks local Macro Deck API readiness.
 	/// </summary>
 	public async Task InitializeAsync(IIntegrationContext context)
 	{
@@ -138,9 +164,9 @@ public sealed class PluginIntegration :
 			_context = context;
 		}
 
+		_realtimeWatcher.AttachHostContext(context);
 		_driveCredentials.AttachTokenPersistence(PersistGoogleDriveTokensAsync);
 		await LoadBackupConfigsAsync(context.Config, CancellationToken.None).ConfigureAwait(false);
-		await RecoverInterruptedAppliesOnStartupAsync(CancellationToken.None).ConfigureAwait(false);
 		await RefreshHostIssueAsync(CancellationToken.None).ConfigureAwait(false);
 	}
 
@@ -151,10 +177,12 @@ public sealed class PluginIntegration :
 			_context = null;
 		}
 
+		_realtimeWatcher.DetachHostContext();
 		_driveCredentials.AttachTokenPersistence(null);
 		_gitHubCredentials.Clear();
 		_driveCredentials.Clear();
 		_lanPeerCredentials.Clear();
+		_localMcpCredentials.Clear();
 		return Task.CompletedTask;
 	}
 
@@ -178,6 +206,12 @@ public sealed class PluginIntegration :
 			return Task.FromResult(ConfigEntryStatus.Connected);
 		}
 
+		var mcp = _localMcpCredentials.Current;
+		if (mcp is not null && mcp.EntryId == entry.Id)
+		{
+			return Task.FromResult(ConfigEntryStatus.Connected);
+		}
+
 		return Task.FromResult(ConfigEntryStatus.Disconnected);
 	}
 
@@ -195,7 +229,115 @@ public sealed class PluginIntegration :
 		}
 
 		await LoadBackupConfigsAsync(context.Config, cancellationToken).ConfigureAwait(false);
+		await RefreshHostIssueAsync(cancellationToken).ConfigureAwait(false);
 		return true;
+	}
+
+	private async Task<bool> RequestDestructiveSyncConfirmationAsync(
+		DestructiveSyncConfirmationRequest request,
+		CancellationToken cancellationToken)
+	{
+		IIntegrationContext? context;
+		lock (_stateLock)
+		{
+			context = _context;
+		}
+
+		if (context is null)
+		{
+			return false;
+		}
+
+		var details = FormatDestructiveSummary(request.OriginPeerId, request.Summary);
+		using var dialogCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		dialogCts.CancelAfter(DestructiveConfirmTimeout);
+
+		try
+		{
+			var result = await context.NotificationService.ShowForResultAsync(
+				new NotificationOptions
+				{
+					Title = Strings.Notifications.DestructiveSyncConfirm.Title(),
+					Message = details,
+					Severity = NotificationSeverity.Warning,
+					Popup = NotificationPopup.Dialog,
+					Inbox = true,
+					Dismissible = true,
+					Duration = DestructiveConfirmTimeout,
+					Target = NotificationTarget.AdminUi,
+					Actions =
+					[
+						new NotificationAction
+						{
+							Id = DestructiveConfirmActionApply,
+							Label = Strings.Notifications.DestructiveSyncConfirm.Apply(),
+							Style = NotificationActionStyle.Danger,
+						},
+						new NotificationAction
+						{
+							Id = DestructiveConfirmActionKeep,
+							Label = Strings.Notifications.DestructiveSyncConfirm.Keep(),
+						},
+					],
+				},
+				dialogCts.Token).ConfigureAwait(false);
+
+			return result.CloseReason == NotificationCloseReason.Action
+				&& string.Equals(result.ActionId, DestructiveConfirmActionApply, StringComparison.Ordinal);
+		}
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		{
+			throw;
+		}
+		catch (Exception ex) when (ex is OperationCanceledException or HostInvocationException or NotificationException or InvalidOperationException or NotSupportedException)
+		{
+			_logger.Information(
+				"Destructive LAN sync confirmation from {OriginPeerId} was not approved ({ErrorType}); quarantining changes.",
+				request.OriginPeerId,
+				ex.GetType().Name);
+			return false;
+		}
+	}
+
+	private static LocalizedText FormatDestructiveSummary(string originPeerId, DestructiveChangeSummary summary)
+	{
+		var parts = new List<string>();
+		var updatedEntities = summary.UpdatedProfiles + summary.UpdatedFolders + summary.UpdatedWidgets + summary.UpdatedVariables;
+		if (updatedEntities > 0)
+		{
+			parts.Add(string.Create(CultureInfo.InvariantCulture, $"{updatedEntities} update(s)"));
+		}
+
+		if (summary.DeletedItems > 0)
+		{
+			parts.Add(string.Create(CultureInfo.InvariantCulture, $"{summary.DeletedItems} delete(s)"));
+		}
+
+		if (summary.ScriptChanges > 0)
+		{
+			parts.Add(string.Create(CultureInfo.InvariantCulture, $"{summary.ScriptChanges} script(s)"));
+		}
+
+		if (summary.AutomationChanges > 0)
+		{
+			parts.Add(string.Create(CultureInfo.InvariantCulture, $"{summary.AutomationChanges} automation(s)"));
+		}
+
+		var sb = new StringBuilder();
+		sb.Append(originPeerId);
+		sb.Append(": ");
+		sb.Append(parts.Count > 0 ? string.Join(", ", parts) : "changes");
+
+		if (summary.SampleNames.Count > 0)
+		{
+			sb.Append(" (");
+			sb.Append(string.Join(", ", summary.SampleNames));
+			sb.Append(')');
+		}
+
+		sb.Append(". Apply these changes or keep local and review later?");
+		var literal = sb.ToString();
+		return literal.Length > 980 ? literal[..980] : literal;
 	}
 
 	private async Task PersistGoogleDriveTokensAsync(
@@ -254,6 +396,7 @@ public sealed class PluginIntegration :
 		var entries = await config.GetEntriesAsync(cancellationToken).ConfigureAwait(false);
 		GitHubBackupConfigSnapshot? loadedGitHub = null;
 		GoogleDriveBackupConfigSnapshot? loadedDrive = null;
+		LocalMcpConfigSnapshot? loadedLocalMcp = null;
 		var loadedLanPeers = new List<LanPeerConfigSnapshot>();
 
 		foreach (var entry in entries)
@@ -278,6 +421,12 @@ public sealed class PluginIntegration :
 				continue;
 			}
 
+			if (string.Equals(targetType, LocalMcpConfigFlow.TargetTypeValue, StringComparison.OrdinalIgnoreCase))
+			{
+				loadedLocalMcp ??= await TryLoadLocalMcpEntryAsync(config, entry.Id, cancellationToken).ConfigureAwait(false);
+				continue;
+			}
+
 			loadedGitHub ??= await TryLoadGitHubEntryAsync(config, entry.Id, cancellationToken).ConfigureAwait(false);
 		}
 
@@ -299,7 +448,38 @@ public sealed class PluginIntegration :
 			_driveCredentials.Clear();
 		}
 
+		if (loadedLocalMcp is not null)
+		{
+			_localMcpCredentials.Update(loadedLocalMcp);
+		}
+		else
+		{
+			_localMcpCredentials.Clear();
+		}
+
 		_lanPeerCredentials.ReplaceAll(loadedLanPeers);
+
+		if (loadedLanPeers.Count > 0 && _realtimeWatcher.IsWatching && _localMcpCredentials.IsConfigured)
+		{
+			_realtimeWatcher.ScheduleSync("config-reloaded");
+		}
+	}
+
+	private static async Task<LocalMcpConfigSnapshot?> TryLoadLocalMcpEntryAsync(
+		IIntegrationConfig config,
+		Guid entryId,
+		CancellationToken cancellationToken)
+	{
+		var rawEndpoint = await config.GetStringAsync(entryId, LocalMcpConfigFlow.EndpointUrlField, cancellationToken).ConfigureAwait(false);
+		var token = await config.GetSecretAsync(entryId, LocalMcpConfigFlow.AccessTokenField, cancellationToken).ConfigureAwait(false);
+
+		if (!LocalMcpCredentials.TryParseLoopbackEndpoint(rawEndpoint, out var endpointUri)
+			|| !LocalMcpCredentials.IsValidTokenFormat(token))
+		{
+			return null;
+		}
+
+		return new LocalMcpConfigSnapshot(entryId, endpointUri, token!.Trim());
 	}
 
 	private static async Task<LanPeerConfigSnapshot?> TryLoadLanPeerEntryAsync(
@@ -435,13 +615,8 @@ public sealed class PluginIntegration :
 	{
 		return issueId switch
 		{
-			HostDataMissingIssueId or HostVersionMismatchIssueId =>
+			LocalApiNotConfiguredIssueId or LocalApiUnavailableIssueId or HostVersionMismatchIssueId =>
 				await RefreshHostIssueAsync(cancellationToken).ConfigureAwait(false),
-
-			HostRestartRequiredIssueId => ResolveRestartRequiredIssue(),
-
-			ApplyRollbackFailedIssueId =>
-				await RetryInterruptedApplyRecoveryAsync(cancellationToken).ConfigureAwait(false),
 
 			AuditLogFailedIssueId => ResolveAuditLogFailedIssue(),
 
@@ -449,35 +624,6 @@ public sealed class PluginIntegration :
 
 			_ => IssueResolution.Failed(Strings.Issues.UnknownIssue()),
 		};
-	}
-
-	void IHostSessionBridge.ReportRestartRequired(string applyId, string snapshotId)
-	{
-		_logger.Information(
-			"Surfacing host-restart-required issue for apply {ApplyId} (snapshot {SnapshotId}) per AD-3.",
-			applyId,
-			snapshotId);
-
-		SetIssue(new IntegrationIssue
-		{
-			Id = HostRestartRequiredIssueId,
-			Title = Strings.Issues.HostRestartRequired.Title(),
-			Description = Strings.Issues.HostRestartRequired.Description(),
-			Severity = IntegrationIssueSeverity.Warning,
-			ActionLabel = Strings.Issues.HostRestartRequired.ActionLabel(),
-		});
-	}
-
-	void IHostSessionBridge.ClearRestartRequired() => RemoveIssue(HostRestartRequiredIssueId);
-
-	void IHostSessionBridge.ReportRollbackFailure(string applyId, string snapshotId)
-	{
-		_logger.Error(
-			"Surfacing apply-rollback-failed issue for apply {ApplyId} (snapshot {SnapshotId}).",
-			applyId,
-			snapshotId);
-
-		SetIssue(CreateRollbackFailedIssue());
 	}
 
 	void IHostSessionBridge.ReportAuditLogFailure()
@@ -513,76 +659,54 @@ public sealed class PluginIntegration :
 		});
 	}
 
-	private async Task RecoverInterruptedAppliesOnStartupAsync(CancellationToken cancellationToken)
+	async Task IHostSessionBridge.NotifyUserAsync(
+		LocalizedText title,
+		LocalizedText message,
+		NotificationSeverity severity,
+		CancellationToken cancellationToken)
 	{
-		var (recovery, anyAuditAttempted, allAuditWritesPersisted) = await _hostStateAdapter
-			.RecoverInterruptedAppliesWithAuditAsync(cancellationToken)
-			.ConfigureAwait(false);
-
-		if (anyAuditAttempted)
+		IIntegrationContext? context;
+		lock (_stateLock)
 		{
-			if (!allAuditWritesPersisted)
-			{
-				((IHostSessionBridge)this).ReportAuditLogFailure();
-			}
-			else
-			{
-				RemoveIssue(AuditLogFailedIssueId);
-			}
+			context = _context;
 		}
 
-		if (recovery.RecoveredCount > 0)
+		if (context is null)
 		{
-			_logger.Information(
-				"Startup recovery restored {RecoveredCount} interrupted deck apply transaction(s).",
-				recovery.RecoveredCount);
+			return;
 		}
 
-		if (recovery.FailedCount > 0)
+		try
 		{
-			_logger.Error(
-				"Startup recovery failed for {FailedCount} interrupted deck apply transaction(s).",
-				recovery.FailedCount);
-			SetIssue(CreateRollbackFailedIssue());
+			using var toastCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			toastCts.CancelAfter(TimeSpan.FromSeconds(2));
+			await context.NotificationService.ShowAsync(
+				new NotificationOptions
+				{
+					Title = title,
+					Message = message,
+					Severity = severity,
+					Popup = NotificationPopup.Toast,
+					Inbox = true,
+					Target = NotificationTarget.AdminUi,
+				},
+				toastCts.Token).ConfigureAwait(false);
 		}
-		else
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 		{
-			RemoveIssue(ApplyRollbackFailedIssueId);
+			throw;
+		}
+		catch (Exception ex) when (ex is OperationCanceledException or HostInvocationException or NotificationException or InvalidOperationException or NotSupportedException)
+		{
+			_logger.Debug("Host notification toast unavailable ({ErrorType}); continuing silently.", ex.GetType().Name);
 		}
 	}
 
-	private async Task<IssueResolution> RetryInterruptedApplyRecoveryAsync(CancellationToken cancellationToken)
+	private Task HandleIncomingSyncNotificationAsync(string originPeerId, int appliedCount, int conflictCount, bool appliedLive)
 	{
-		var (recovery, anyAuditAttempted, allAuditWritesPersisted) = await _hostStateAdapter
-			.RecoverInterruptedAppliesWithAuditAsync(cancellationToken)
-			.ConfigureAwait(false);
-
-		if (anyAuditAttempted)
-		{
-			if (!allAuditWritesPersisted)
-			{
-				((IHostSessionBridge)this).ReportAuditLogFailure();
-			}
-			else
-			{
-				RemoveIssue(AuditLogFailedIssueId);
-			}
-		}
-
-		if (recovery.FailedCount > 0)
-		{
-			SetIssue(CreateRollbackFailedIssue());
-			return IssueResolution.Failed(Strings.Issues.ApplyRollbackFailed.RetryFailed());
-		}
-
-		RemoveIssue(ApplyRollbackFailedIssueId);
-		return IssueResolution.Ok();
-	}
-
-	private IssueResolution ResolveRestartRequiredIssue()
-	{
-		RemoveIssue(HostRestartRequiredIssueId);
-		return IssueResolution.Ok(Strings.Issues.HostRestartRequired.ResolvedMessage());
+		LocalizedText message = $"{originPeerId}: {appliedCount} applied live, {conflictCount} pending review";
+		var severity = conflictCount > 0 ? NotificationSeverity.Warning : NotificationSeverity.Success;
+		return ((IHostSessionBridge)this).NotifyUserAsync(Strings.Notifications.LanSyncTitle(), message, severity);
 	}
 
 	private IssueResolution ResolveAuditLogFailedIssue()
@@ -597,30 +721,48 @@ public sealed class PluginIntegration :
 		{
 			await _hostStateAdapter.InspectHostAsync(cancellationToken).ConfigureAwait(false);
 			_statusTracker.SetHostReady(true);
-			RemoveIssue(HostDataMissingIssueId);
+			RemoveIssue(LocalApiNotConfiguredIssueId);
+			RemoveIssue(LocalApiUnavailableIssueId);
 			RemoveIssue(HostVersionMismatchIssueId);
 			return IssueResolution.Ok();
 		}
-		catch (HostDataNotFoundException ex)
+		catch (HostApiNotConfiguredException)
 		{
 			_statusTracker.SetHostReady(false);
-			_logger.Warning("Macro Deck host data directory was not found: {Message}", ex.Message);
+			RemoveIssue(LocalApiUnavailableIssueId);
 			RemoveIssue(HostVersionMismatchIssueId);
 			SetIssue(new IntegrationIssue
 			{
-				Id = HostDataMissingIssueId,
-				Title = Strings.Issues.HostDataMissing.Title(),
-				Description = Strings.Issues.HostDataMissing.Description(),
+				Id = LocalApiNotConfiguredIssueId,
+				Title = Strings.Issues.LocalApiNotConfigured.Title(),
+				Description = Strings.Issues.LocalApiNotConfigured.Description(),
 				Severity = IntegrationIssueSeverity.Warning,
 				ActionLabel = Strings.Issues.RecheckHost(),
 			});
-			return IssueResolution.Failed(Strings.Errors.HostDataMissing());
+			return IssueResolution.Failed(Strings.Errors.LocalApiNotConfigured());
+		}
+		catch (HostApiUnavailableException ex)
+		{
+			_statusTracker.SetHostReady(false);
+			_logger.Warning("Macro Deck local API is currently unavailable: {Message}", ex.Message);
+			RemoveIssue(LocalApiNotConfiguredIssueId);
+			RemoveIssue(HostVersionMismatchIssueId);
+			SetIssue(new IntegrationIssue
+			{
+				Id = LocalApiUnavailableIssueId,
+				Title = Strings.Issues.LocalApiUnavailable.Title(),
+				Description = Strings.Issues.LocalApiUnavailable.Description(),
+				Severity = IntegrationIssueSeverity.Warning,
+				ActionLabel = Strings.Issues.RecheckHost(),
+			});
+			return IssueResolution.Failed(Strings.Errors.LocalApiUnavailable());
 		}
 		catch (HostVersionMismatchException ex)
 		{
 			_statusTracker.SetHostReady(false);
-			_logger.Error("Macro Deck host version or schema guard failed: {Message}", ex.Message);
-			RemoveIssue(HostDataMissingIssueId);
+			_logger.Error("Macro Deck local API contract version mismatch: {Message}", ex.Message);
+			RemoveIssue(LocalApiNotConfiguredIssueId);
+			RemoveIssue(LocalApiUnavailableIssueId);
 			SetIssue(new IntegrationIssue
 			{
 				Id = HostVersionMismatchIssueId,
@@ -632,15 +774,6 @@ public sealed class PluginIntegration :
 			return IssueResolution.Failed(Strings.Errors.HostVersionMismatch());
 		}
 	}
-
-	private static IntegrationIssue CreateRollbackFailedIssue() => new()
-	{
-		Id = ApplyRollbackFailedIssueId,
-		Title = Strings.Issues.ApplyRollbackFailed.Title(),
-		Description = Strings.Issues.ApplyRollbackFailed.Description(),
-		Severity = IntegrationIssueSeverity.Error,
-		ActionLabel = Strings.Issues.ApplyRollbackFailed.ActionLabel(),
-	};
 
 	private void SetIssue(IntegrationIssue issue)
 	{

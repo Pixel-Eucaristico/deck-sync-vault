@@ -16,7 +16,7 @@
     <value>Create pre-change snapshot</value>
   </data>
   <data name="Actions.CreateSnapshot.Description" xml:space="preserve">
-    <value>Validates the Macro Deck host schema and creates a dated, secret-free snapshot of syncable deck state.</value>
+    <value>Captures a dated, secret-free pre-change snapshot of your live Macro Deck profiles, scripts, automations, and global variables via the official local Macro Deck API.</value>
   </data>
   <data name="Actions.CreateSnapshot.Reason.Label" xml:space="preserve">
     <value>Reason</value>
@@ -27,68 +27,38 @@
   <data name="Actions.CreateSnapshot.Reason.Placeholder" xml:space="preserve">
     <value>Before manual edit</value>
   </data>
-  <data name="Actions.ApplyTestButton.Name" xml:space="preserve">
-    <value>Apply test deck button</value>
+  <data name="Notifications.DestructiveSyncConfirm.Title" xml:space="preserve">
+    <value>Confirm incoming LAN deck changes</value>
   </data>
-  <data name="Actions.ApplyTestButton.Description" xml:space="preserve">
-    <value>Validates host format, captures a pre-change snapshot, atomically writes a test ActionButton, and checks reload or requests restart confirmation.</value>
+  <data name="Notifications.DestructiveSyncConfirm.Apply" xml:space="preserve">
+    <value>Apply changes</value>
   </data>
-  <data name="Actions.ApplyTestButton.ButtonLabel.Label" xml:space="preserve">
-    <value>Button label</value>
+  <data name="Notifications.DestructiveSyncConfirm.Keep" xml:space="preserve">
+    <value>Keep local</value>
   </data>
-  <data name="Actions.ApplyTestButton.ButtonLabel.Description" xml:space="preserve">
-    <value>Text shown on the test ActionButton widget.</value>
+  <data name="Notifications.RestoreCompleted" xml:space="preserve">
+    <value>Encrypted backup verified and restored live via the official local Macro Deck API with a pre-restore safety snapshot.</value>
   </data>
-  <data name="Actions.ApplyTestButton.ButtonLabel.Placeholder" xml:space="preserve">
-    <value>Deck Sync Test</value>
+  <data name="Notifications.RollbackCompleted" xml:space="preserve">
+    <value>Live rollback completed via the official local Macro Deck API.</value>
   </data>
-  <data name="Actions.ApplyTestButton.ProfileId.Label" xml:space="preserve">
-    <value>Profile ID</value>
+  <data name="Errors.LocalApiNotConfigured" xml:space="preserve">
+    <value>Local Macro Deck API (127.0.0.1) is not configured yet. Add the Local Macro Deck API configuration in Deck Sync Vault setup first.</value>
   </data>
-  <data name="Actions.ApplyTestButton.ProfileId.Description" xml:space="preserve">
-    <value>Optional profile identifier. Leave empty to target the default profile.</value>
-  </data>
-  <data name="Actions.ApplyTestButton.FolderId.Label" xml:space="preserve">
-    <value>Folder ID</value>
-  </data>
-  <data name="Actions.ApplyTestButton.FolderId.Description" xml:space="preserve">
-    <value>Optional folder identifier. Leave empty to target the default folder.</value>
-  </data>
-  <data name="Actions.ApplyTestButton.PositionX.Label" xml:space="preserve">
-    <value>Column (X)</value>
-  </data>
-  <data name="Actions.ApplyTestButton.PositionY.Label" xml:space="preserve">
-    <value>Row (Y)</value>
-  </data>
-  <data name="Actions.ApplyTestButton.BackgroundColor.Label" xml:space="preserve">
-    <value>Background color</value>
-  </data>
-  <data name="Notifications.RestartRequired.Title" xml:space="preserve">
-    <value>Restart Macro Deck to display deck update</value>
-  </data>
-  <data name="Notifications.RestartRequired.Message" xml:space="preserve">
-    <value>Deck Sync Vault saved your button update with a pre-change snapshot. Macro Deck did not reload the profile automatically; restart Macro Deck when ready so the updated button appears.</value>
-  </data>
-  <data name="Notifications.RestartRequired.Acknowledge" xml:space="preserve">
-    <value>Restart later</value>
-  </data>
-  <data name="Status.RestartRequired" xml:space="preserve">
-    <value>Deck update committed safely with a pre-change snapshot. Please restart Macro Deck when ready to display the updated button.</value>
-  </data>
-  <data name="Errors.HostDataMissing" xml:space="preserve">
-    <value>Macro Deck host data directory was not found.</value>
+  <data name="Errors.LocalApiUnavailable" xml:space="preserve">
+    <value>Could not reach the local Macro Deck API (127.0.0.1). Confirm Macro Deck is running and the local API token is still valid.</value>
   </data>
   <data name="Errors.HostVersionMismatch" xml:space="preserve">
-    <value>Macro Deck host schema or profile format is unrecognized. Operation aborted.</value>
+    <value>The local Macro Deck API contract version is not supported by this plugin version. Operation aborted.</value>
   </data>
   <data name="Errors.SnapshotVerificationFailed" xml:space="preserve">
-    <value>Pre-change snapshot or staged content failed exclusion verification and was rejected.</value>
+    <value>Pre-change snapshot or payload failed secret-exclusion verification and was rejected.</value>
   </data>
   <data name="Errors.PluginStorageUnavailable" xml:space="preserve">
-    <value>Plugin data directory is not configured for storing snapshots or staging updates.</value>
+    <value>Plugin data directory is not configured for storing snapshots or sync state.</value>
   </data>
   <data name="Errors.UnsafePathRejected" xml:space="preserve">
-    <value>Target path is excluded or outside Macro Deck syncable data storage.</value>
+    <value>Target path is excluded or outside allowed Macro Deck sync entities.</value>
   </data>
   <data name="Errors.ApplyRolledBack" xml:space="preserve">
     <value>Deck update was interrupted and rolled back to the pre-change snapshot.</value>
@@ -96,47 +66,26 @@
   <data name="Errors.ApplyRollbackFailed" xml:space="preserve">
     <value>Deck update failed and automatic rollback could not complete. Inspect diagnostics before retrying.</value>
   </data>
-  <data name="Errors.InvalidButtonParameters" xml:space="preserve">
-    <value>One or more button position or label parameters are invalid for the target profile grid.</value>
-  </data>
   <data name="Errors.AuditWriteFailed" xml:space="preserve">
-    <value>Deck update committed, but writing the local sync audit record failed.</value>
+    <value>Deck update completed, but writing the local sync audit record failed.</value>
   </data>
-  <data name="Issues.HostDataMissing.Title" xml:space="preserve">
-    <value>Macro Deck host data folder not found</value>
+  <data name="Issues.LocalApiNotConfigured.Title" xml:space="preserve">
+    <value>Connect the local Macro Deck API (127.0.0.1)</value>
   </data>
-  <data name="Issues.HostDataMissing.Description" xml:space="preserve">
-    <value>Deck Sync Vault could not locate the Macro Deck data directory on this machine.</value>
+  <data name="Issues.LocalApiNotConfigured.Description" xml:space="preserve">
+    <value>Deck Sync Vault uses Macro Deck's official local API (127.0.0.1) to read and apply decks live with zero disk access and no AI. Open plugin setup to add your local API token.</value>
+  </data>
+  <data name="Issues.LocalApiUnavailable.Title" xml:space="preserve">
+    <value>Local Macro Deck API unavailable</value>
+  </data>
+  <data name="Issues.LocalApiUnavailable.Description" xml:space="preserve">
+    <value>Deck Sync Vault could not connect to the configured local Macro Deck API endpoint (127.0.0.1). Check the port and verify the token has not been revoked.</value>
   </data>
   <data name="Issues.HostVersionMismatch.Title" xml:space="preserve">
-    <value>Unsupported Macro Deck data version</value>
+    <value>Unsupported local Macro Deck API contract</value>
   </data>
   <data name="Issues.HostVersionMismatch.Description" xml:space="preserve">
-    <value>The local Macro Deck database or profile format does not match the supported schema baseline.</value>
-  </data>
-  <data name="Issues.HostRestartRequired.Title" xml:space="preserve">
-    <value>Restart Macro Deck to show updated deck</value>
-  </data>
-  <data name="Issues.HostRestartRequired.Description" xml:space="preserve">
-    <value>A staged deck update was saved safely with a pre-change snapshot. Restart Macro Deck when ready to load the change from disk.</value>
-  </data>
-  <data name="Issues.HostRestartRequired.ActionLabel" xml:space="preserve">
-    <value>Dismiss reminder</value>
-  </data>
-  <data name="Issues.HostRestartRequired.ResolvedMessage" xml:space="preserve">
-    <value>Restart reminder cleared. Restart Macro Deck whenever you are ready to load the saved profile changes.</value>
-  </data>
-  <data name="Issues.ApplyRollbackFailed.Title" xml:space="preserve">
-    <value>Interrupted deck apply requires recovery</value>
-  </data>
-  <data name="Issues.ApplyRollbackFailed.Description" xml:space="preserve">
-    <value>An interrupted deck update could not finish rolling back automatically. Retry recovery to restore syncable files from the pre-change snapshot.</value>
-  </data>
-  <data name="Issues.ApplyRollbackFailed.ActionLabel" xml:space="preserve">
-    <value>Retry recovery</value>
-  </data>
-  <data name="Issues.ApplyRollbackFailed.RetryFailed" xml:space="preserve">
-    <value>Interrupted apply recovery still failed. Check plugin logs and snapshot storage.</value>
+    <value>The local Macro Deck API reported an unsupported contract version (expected macrodeck-mcp/1).</value>
   </data>
   <data name="Issues.AuditLogFailed.Title" xml:space="preserve">
     <value>Sync audit log write failed</value>
@@ -148,7 +97,7 @@
     <value>Dismiss</value>
   </data>
   <data name="Issues.RecheckHost" xml:space="preserve">
-    <value>Re-check host</value>
+    <value>Re-check local API</value>
   </data>
   <data name="Issues.UnknownIssue" xml:space="preserve">
     <value>Unknown diagnostic issue identifier.</value>
@@ -157,7 +106,7 @@
     <value>Push encrypted GitHub backup</value>
   </data>
   <data name="Actions.PushGitHubBackup.Description" xml:space="preserve">
-    <value>Validates host schema, encrypts syncable deck state with your recovery key, and uploads a dated snapshot to your private GitHub repository.</value>
+    <value>Captures live deck entities via the local Macro Deck API, encrypts them with your recovery key, and uploads a dated snapshot to your private GitHub repository.</value>
   </data>
   <data name="Actions.PushGitHubBackup.Reason.Label" xml:space="preserve">
     <value>Reason</value>
@@ -271,7 +220,7 @@
     <value>Restore encrypted GitHub backup</value>
   </data>
   <data name="Actions.RestoreGitHubBackup.Description" xml:space="preserve">
-    <value>Downloads, decrypts, verifies SHA-256 digests, captures a pre-restore snapshot, and atomically restores a GitHub backup.</value>
+    <value>Downloads, decrypts, verifies SHA-256 digests, captures a pre-restore snapshot, and restores a GitHub backup live via the local Macro Deck API without restarting.</value>
   </data>
   <data name="Actions.RestoreGitHubBackup.SnapshotId.Label" xml:space="preserve">
     <value>Snapshot ID</value>
@@ -287,12 +236,6 @@
   </data>
   <data name="Actions.RestoreGitHubBackup.RecoveryKey.Description" xml:space="preserve">
     <value>Optional owner recovery key override. Leave blank to use the key saved in host configuration.</value>
-  </data>
-  <data name="Notifications.RestoreRestartRequired.Message" xml:space="preserve">
-    <value>Deck Sync Vault verified and restored your encrypted GitHub snapshot with a pre-restore rollback copy. Restart Macro Deck when ready to load the restored profiles and buttons.</value>
-  </data>
-  <data name="Status.RestoreRestartRequired" xml:space="preserve">
-    <value>Encrypted backup verified and restored safely with a pre-restore snapshot. Please restart Macro Deck when ready to load the restored state.</value>
   </data>
   <data name="Errors.GitHubSnapshotNotFound" xml:space="preserve">
     <value>The requested encrypted snapshot was not found in your private GitHub repository.</value>
@@ -379,13 +322,13 @@
     <value>Push encrypted Google Drive backup</value>
   </data>
   <data name="Actions.PushGoogleDriveBackup.Description" xml:space="preserve">
-    <value>Validates host schema, encrypts syncable deck state with your recovery key, and uploads a dated snapshot to Google Drive.</value>
+    <value>Captures live deck entities via the local Macro Deck API, encrypts them with your recovery key, and uploads a dated snapshot to Google Drive.</value>
   </data>
   <data name="Actions.RestoreGoogleDriveBackup.Name" xml:space="preserve">
     <value>Restore encrypted Google Drive backup</value>
   </data>
   <data name="Actions.RestoreGoogleDriveBackup.Description" xml:space="preserve">
-    <value>Downloads, decrypts, verifies SHA-256 digests, captures a pre-restore snapshot, and atomically restores a Google Drive backup.</value>
+    <value>Downloads, decrypts, verifies SHA-256 digests, captures a pre-restore snapshot, and restores a Google Drive backup live via the local Macro Deck API without restarting.</value>
   </data>
   <data name="Actions.RestoreGoogleDriveBackup.SnapshotId.Description" xml:space="preserve">
     <value>Optional snapshot ID to restore. Leave blank to restore the newest snapshot from Google Drive.</value>
@@ -565,37 +508,31 @@
     <value>Both versions remain safely preserved in quarantine until you run Resolve Sync Conflict.</value>
   </data>
   <data name="Actions.RollbackLatestSnapshot.Name" xml:space="preserve">
-    <value>One-click rollback to prior snapshot</value>
+    <value>One-click live rollback or undo</value>
   </data>
   <data name="Actions.RollbackLatestSnapshot.Description" xml:space="preserve">
-    <value>Restores syncable Macro Deck files from the most recent dated pre-change snapshot while preserving local keys and companion pairings.</value>
+    <value>Reverts the most recent live batch via Macro Deck's official undo API or restores a dated pre-change snapshot live with zero restart.</value>
   </data>
   <data name="Actions.RollbackLatestSnapshot.SnapshotId.Label" xml:space="preserve">
     <value>Snapshot ID (optional)</value>
   </data>
   <data name="Actions.RollbackLatestSnapshot.SnapshotId.Description" xml:space="preserve">
-    <value>Leave blank to roll back immediately to the most recent local pre-change snapshot.</value>
+    <value>Leave blank to undo the latest live change or roll back to the newest local pre-change snapshot.</value>
   </data>
   <data name="Actions.RollbackLatestSnapshot.SnapshotId.Placeholder" xml:space="preserve">
-    <value>Most recent snapshot</value>
-  </data>
-  <data name="Notifications.RollbackRestartRequired.Message" xml:space="preserve">
-    <value>Deck Sync Vault rolled back your syncable deck files to the prior snapshot while preserving local keys and tablet pairings. Restart Macro Deck when ready to display the restored deck.</value>
-  </data>
-  <data name="Status.RollbackRestartRequired" xml:space="preserve">
-    <value>Local rollback completed safely. Please restart Macro Deck when ready to load the restored deck state.</value>
+    <value>Latest undo or snapshot</value>
   </data>
   <data name="Errors.NoLocalSnapshotsAvailable" xml:space="preserve">
-    <value>No local pre-change snapshots are available to roll back to.</value>
+    <value>No recent live changes or local pre-change snapshots are available to roll back to.</value>
   </data>
   <data name="Errors.LocalSnapshotNotFound" xml:space="preserve">
     <value>The requested local snapshot ID was not found.</value>
   </data>
   <data name="Variables.HostReady.Name" xml:space="preserve">
-    <value>Host ready</value>
+    <value>Local API ready</value>
   </data>
   <data name="Variables.HostReady.Description" xml:space="preserve">
-    <value>True when Macro Deck host storage and schema version passed validation.</value>
+    <value>True when Macro Deck's official local API (127.0.0.1) is configured and reachable.</value>
   </data>
   <data name="Variables.GitHubConfigured.Name" xml:space="preserve">
     <value>GitHub backup configured</value>
@@ -650,5 +587,146 @@
   </data>
   <data name="Variables.LastOperation.Description" xml:space="preserve">
     <value>Summary identifier of the most recent Deck Sync Vault backup, sync, or rollback operation.</value>
+  </data>
+  <data name="Setup.Target.LocalMcp" xml:space="preserve">
+    <value>Live screen updates without restart (Local Macro Deck API)</value>
+  </data>
+  <data name="Setup.LocalMcp.Title" xml:space="preserve">
+    <value>Live screen updates without restart (Local Macro Deck API)</value>
+  </data>
+  <data name="Setup.LocalMcp.Description" xml:space="preserve">
+    <value>Connect Deck Sync Vault to this computer's local Macro Deck API (127.0.0.1) so synced profiles, folders, buttons, scripts, and automations appear live immediately without restarting Macro Deck. No AI is used.</value>
+  </data>
+  <data name="Setup.LocalMcp.Instructions" xml:space="preserve">
+    <value>In Macro Deck, open Settings &gt; AI clients &gt; Create token (this is Macro Deck's local API token; keep 'Allow AI clients on other devices' OFF) and paste it below. Stored encrypted and only sent to 127.0.0.1.</value>
+  </data>
+  <data name="Setup.LocalMcp.Endpoint.Label" xml:space="preserve">
+    <value>Local Macro Deck API URL (127.0.0.1 only)</value>
+  </data>
+  <data name="Setup.LocalMcp.Endpoint.Description" xml:space="preserve">
+    <value>Loopback address shown under Settings &gt; AI clients (for example, http://127.0.0.1:8193/mcp). Remote addresses are rejected.</value>
+  </data>
+  <data name="Setup.LocalMcp.Token.Label" xml:space="preserve">
+    <value>Local Macro Deck API token (mdmcp_...)</value>
+  </data>
+  <data name="Setup.LocalMcp.Token.Description" xml:space="preserve">
+    <value>Local API token created in Settings &gt; AI clients on this computer. Used only to update decks live without restarting; never synced or backed up.</value>
+  </data>
+  <data name="Setup.LocalMcp.Errors.InvalidEndpoint" xml:space="preserve">
+    <value>Enter a valid loopback URL (127.0.0.1 or localhost), such as http://127.0.0.1:8193/mcp.</value>
+  </data>
+  <data name="Setup.LocalMcp.Errors.InvalidToken" xml:space="preserve">
+    <value>Enter a valid local Macro Deck API token created in Settings &gt; AI clients.</value>
+  </data>
+  <data name="Setup.LocalMcp.Errors.ConnectionFailed" xml:space="preserve">
+    <value>Could not authenticate with the local Macro Deck API. Check the port in Settings &gt; AI clients and confirm the token has not been revoked.</value>
+  </data>
+  <data name="Setup.LanPeer.DiscoveredPeer.NoneOption" xml:space="preserve">
+    <value>-- Select a computer on your network or Manual entry --</value>
+  </data>
+  <data name="Setup.LanPeer.DiscoveryMode.Label" xml:space="preserve">
+    <value>Automatic LAN discovery (UDP 47832)</value>
+  </data>
+  <data name="Setup.LanPeer.DiscoveryMode.Description" xml:space="preserve">
+    <value>Turn off to hide this computer from automatic LAN discovery and use only explicit static IP/hostname entries.</value>
+  </data>
+  <data name="Setup.LanPeer.DiscoveryMode.EnabledOption" xml:space="preserve">
+    <value>Enabled (visible to Deck Sync Vault on this LAN for DHCP pairing)</value>
+  </data>
+  <data name="Setup.LanPeer.DiscoveryMode.DisabledOption" xml:space="preserve">
+    <value>Disabled (hidden on LAN; manual IP/hostname only)</value>
+  </data>
+  <data name="Setup.LanPeer.Decision.Label" xml:space="preserve">
+    <value>Action for the selected computer</value>
+  </data>
+  <data name="Setup.LanPeer.Decision.Description" xml:space="preserve">
+    <value>Choose whether to accept and pair the selected machine or reject and block it from this computer.</value>
+  </data>
+  <data name="Setup.LanPeer.Decision.PairOption" xml:space="preserve">
+    <value>Accept and pair this computer (mutual TLS)</value>
+  </data>
+  <data name="Setup.LanPeer.Decision.BlockOption" xml:space="preserve">
+    <value>Reject and block this computer on LAN</value>
+  </data>
+  <data name="Setup.LanPeer.PeerBlockedNotice" xml:space="preserve">
+    <value>Computer rejected and added to the local LAN blocklist. It is now hidden from discovery and rejected during mutual-TLS handshakes.</value>
+  </data>
+  <data name="Setup.LanPeer.Errors.SelectPeerRequired" xml:space="preserve">
+    <value>Explicitly select a discovered computer from the list or choose Manual entry before continuing.</value>
+  </data>
+  <data name="Setup.LanPeer.Errors.SelectPeerToBlock" xml:space="preserve">
+    <value>Select a discovered computer (or enter a SHA-256 fingerprint) to reject and block.</value>
+  </data>
+  <data name="Setup.LanPeer.Errors.PeerIsBlocked" xml:space="preserve">
+    <value>This computer is currently blocked by your local LAN security policy. Unblock it first using Manage LAN network access.</value>
+  </data>
+  <data name="Actions.SyncLanPeer.AllPairedPeersOption" xml:space="preserve">
+    <value>All paired LAN computers</value>
+  </data>
+  <data name="Actions.ResolveSyncConflict.AllConflictsOption" xml:space="preserve">
+    <value>All pending conflicts (atomic batch)</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Name" xml:space="preserve">
+    <value>Manage LAN network access and blocking</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Description" xml:space="preserve">
+    <value>Explicitly block or unblock discovered LAN machines and enable or disable automatic UDP 47832 LAN discovery.</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operation.Label" xml:space="preserve">
+    <value>Security action</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operation.Description" xml:space="preserve">
+    <value>Choose whether to block/unblock a LAN computer or toggle automatic LAN discovery.</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operations.BlockPeer" xml:space="preserve">
+    <value>Reject / Block discovered computer</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operations.UnblockPeer" xml:space="preserve">
+    <value>Unblock previously blocked computer</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operations.DisableDiscovery" xml:space="preserve">
+    <value>Disable automatic LAN discovery (UDP 47832)</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operations.EnableDiscovery" xml:space="preserve">
+    <value>Enable automatic LAN discovery (UDP 47832)</value>
+  </data>
+  <data name="Actions.ManageLanAccess.PeerFingerprint.Label" xml:space="preserve">
+    <value>Computer (for block / unblock)</value>
+  </data>
+  <data name="Actions.ManageLanAccess.PeerFingerprint.Description" xml:space="preserve">
+    <value>Select a discovered computer to block, or a blocked computer to unblock.</value>
+  </data>
+  <data name="Actions.ManageLanAccess.PeerFingerprint.Placeholder" xml:space="preserve">
+    <value>Select a computer</value>
+  </data>
+  <data name="Notifications.LanSyncTitle" xml:space="preserve">
+    <value>Deck Sync Vault - LAN Sync</value>
+  </data>
+  <data name="Notifications.LanAccessTitle" xml:space="preserve">
+    <value>Deck Sync Vault - LAN Security</value>
+  </data>
+  <data name="Notifications.LanDiscoveryDisabled" xml:space="preserve">
+    <value>Automatic LAN discovery (UDP 47832) is now disabled. Only explicitly paired computers can sync.</value>
+  </data>
+  <data name="Notifications.LanDiscoveryEnabled" xml:space="preserve">
+    <value>Automatic LAN discovery (UDP 47832) is now enabled for DHCP pairing.</value>
+  </data>
+  <data name="Notifications.LanPeerUnblocked" xml:space="preserve">
+    <value>Computer removed from the local LAN blocklist.</value>
+  </data>
+  <data name="Errors.LanPeerNotBlocked" xml:space="preserve">
+    <value>That fingerprint is not currently in the local LAN blocklist.</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operations.DisableRealtimeSync" xml:space="preserve">
+    <value>Pause automatic real-time LAN sync</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operations.EnableRealtimeSync" xml:space="preserve">
+    <value>Enable automatic real-time LAN sync</value>
+  </data>
+  <data name="Notifications.RealtimeSyncDisabled" xml:space="preserve">
+    <value>Automatic real-time LAN sync is now paused. You can still sync manually at any time.</value>
+  </data>
+  <data name="Notifications.RealtimeSyncEnabled" xml:space="preserve">
+    <value>Automatic real-time LAN sync is now active: deck edits sync automatically to paired computers.</value>
   </data>
 </root>

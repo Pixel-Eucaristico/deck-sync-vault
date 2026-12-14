@@ -1,4 +1,5 @@
 using DeckSyncVault.Plugin.Backups;
+using DeckSyncVault.Plugin.HostStorage;
 using DeckSyncVault.Plugin.LanSync;
 using MacroDeck.Sdk.Actions;
 using MacroDeck.Sdk.ConfigFlow;
@@ -7,7 +8,8 @@ namespace DeckSyncVault.Plugin.Integration;
 
 /// <summary>
 /// Multi-target config flow router allowing the owner to configure private GitHub Backup (E02),
-/// Google Drive OAuth PKCE Backup (E03), and Direct LAN Peer Sync (E04) as separate host-managed entries.
+/// Google Drive OAuth PKCE Backup (E03), Direct LAN Peer Sync (E04), and Local MCP Zero-Restart Live Apply
+/// as separate host-managed entries.
 /// </summary>
 public sealed class DeckSyncVaultConfigFlow : IConfigFlow
 {
@@ -17,6 +19,7 @@ public sealed class DeckSyncVaultConfigFlow : IConfigFlow
 	private readonly GitHubBackupConfigFlow _gitHubFlow;
 	private readonly GoogleDriveBackupConfigFlow _googleDriveFlow;
 	private readonly LanPeerConfigFlow _lanPeerFlow;
+	private readonly LocalMcpConfigFlow? _localMcpFlow;
 
 	public DeckSyncVaultConfigFlow(
 		GitHubBackupStoreProvider gitHubProvider,
@@ -25,11 +28,18 @@ public sealed class DeckSyncVaultConfigFlow : IConfigFlow
 		GoogleDriveBackupCredentials driveCredentials,
 		PeerIdentityStore peerIdentityStore,
 		LanPeerCredentials lanPeerCredentials,
-		LanPeerDiscoveryService? discoveryService = null)
+		LanPeerDiscoveryService? discoveryService = null,
+		LanSecurityPolicyStore? securityPolicy = null,
+		LiveMcpDeckApplier? liveMcpApplier = null,
+		LocalMcpCredentials? localMcpCredentials = null)
 	{
 		_gitHubFlow = new GitHubBackupConfigFlow(gitHubProvider, gitHubCredentials);
 		_googleDriveFlow = new GoogleDriveBackupConfigFlow(driveProvider, driveCredentials);
-		_lanPeerFlow = new LanPeerConfigFlow(peerIdentityStore, lanPeerCredentials, discoveryService);
+		_lanPeerFlow = new LanPeerConfigFlow(peerIdentityStore, lanPeerCredentials, discoveryService, securityPolicy);
+		if (liveMcpApplier is not null && localMcpCredentials is not null)
+		{
+			_localMcpFlow = new LocalMcpConfigFlow(liveMcpApplier, localMcpCredentials);
+		}
 	}
 
 	public Task<ConfigFlowResult> StartAsync(IConfigFlowContext context, CancellationToken cancellationToken)
@@ -45,6 +55,13 @@ public sealed class DeckSyncVaultConfigFlow : IConfigFlow
 			if (entryTitle.StartsWith("LAN Peer", StringComparison.OrdinalIgnoreCase))
 			{
 				return _lanPeerFlow.StartAsync(context, cancellationToken);
+			}
+
+			if ((entryTitle.StartsWith("Live Sync API", StringComparison.OrdinalIgnoreCase)
+					|| entryTitle.StartsWith("Live Reload MCP", StringComparison.OrdinalIgnoreCase))
+				&& _localMcpFlow is not null)
+			{
+				return _localMcpFlow.StartAsync(context, cancellationToken);
 			}
 
 			if (entryTitle.StartsWith("GitHub", StringComparison.OrdinalIgnoreCase))
@@ -75,6 +92,11 @@ public sealed class DeckSyncVaultConfigFlow : IConfigFlow
 				return _lanPeerFlow.StartAsync(context, cancellationToken);
 			}
 
+			if (string.Equals(target, LocalMcpConfigFlow.TargetTypeValue, StringComparison.OrdinalIgnoreCase) && _localMcpFlow is not null)
+			{
+				return _localMcpFlow.StartAsync(context, cancellationToken);
+			}
+
 			return _gitHubFlow.StartAsync(context, cancellationToken);
 		}
 
@@ -94,38 +116,58 @@ public sealed class DeckSyncVaultConfigFlow : IConfigFlow
 			return _lanPeerFlow.SubmitAsync(stepId, input, context, cancellationToken);
 		}
 
+		if (string.Equals(stepId, LocalMcpConfigFlow.StepId, StringComparison.Ordinal) && _localMcpFlow is not null)
+		{
+			return _localMcpFlow.SubmitAsync(stepId, input, context, cancellationToken);
+		}
+
 		return Task.FromResult(ConfigFlowResult.Error(BuildSelectTargetStep(), Strings.Setup.GitHub.Errors.UnknownStep()));
 	}
 
-	private static ConfigFlowStep BuildSelectTargetStep() => new()
+	private ConfigFlowStep BuildSelectTargetStep()
 	{
-		StepId = SelectTargetStepId,
-		Title = Strings.Setup.Target.Title(),
-		Description = Strings.Setup.Target.Description(),
-		Fields =
-		[
-			ActionParameter.Choice(
-				TargetTypeField,
-				[
-					new ActionParameterOption
-					{
-						Value = GitHubBackupStoreProvider.GitHubProviderId,
-						Label = Strings.Setup.Target.GitHub(),
-					},
-					new ActionParameterOption
-					{
-						Value = GoogleDriveBackupStoreProvider.GoogleDriveProviderId,
-						Label = Strings.Setup.Target.GoogleDrive(),
-					},
-					new ActionParameterOption
-					{
-						Value = LanPeerConfigFlow.TargetTypeValue,
-						Label = Strings.Setup.Target.LanPeer(),
-					},
-				],
-				label: Strings.Setup.Target.FieldLabel(),
-				defaultValue: GitHubBackupStoreProvider.GitHubProviderId,
-				required: true),
-		],
-	};
+		var options = new List<ActionParameterOption>
+		{
+			new()
+			{
+				Value = LanPeerConfigFlow.TargetTypeValue,
+				Label = Strings.Setup.Target.LanPeer(),
+			},
+			new()
+			{
+				Value = GitHubBackupStoreProvider.GitHubProviderId,
+				Label = Strings.Setup.Target.GitHub(),
+			},
+			new()
+			{
+				Value = GoogleDriveBackupStoreProvider.GoogleDriveProviderId,
+				Label = Strings.Setup.Target.GoogleDrive(),
+			},
+		};
+
+		if (_localMcpFlow is not null)
+		{
+			options.Insert(1, new ActionParameterOption
+			{
+				Value = LocalMcpConfigFlow.TargetTypeValue,
+				Label = Strings.Setup.Target.LocalMcp(),
+			});
+		}
+
+		return new ConfigFlowStep
+		{
+			StepId = SelectTargetStepId,
+			Title = Strings.Setup.Target.Title(),
+			Description = Strings.Setup.Target.Description(),
+			Fields =
+			[
+				ActionParameter.Choice(
+					TargetTypeField,
+					options,
+					label: Strings.Setup.Target.FieldLabel(),
+					defaultValue: LanPeerConfigFlow.TargetTypeValue,
+					required: true),
+			],
+		};
+	}
 }

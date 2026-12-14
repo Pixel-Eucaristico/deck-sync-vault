@@ -30,13 +30,24 @@ public sealed class LanSyncOptions
 	/// </summary>
 	public bool EnableDiscovery { get; set; }
 
+	/// <summary>
+	/// When true, automatically listens to Macro Deck's <c>WidgetsChanged</c> events and lightweight
+	/// <c>macrodeck-mcp/1</c> state fingerprints to push changes in real time (debounced, loop-suppressed)
+	/// to paired LAN peers without requiring manual button clicks.
+	/// </summary>
+	public bool EnableRealtimeAutoSync { get; set; }
+
+	public TimeSpan RealtimeDebounceDelay { get; set; } = TimeSpan.FromMilliseconds(1500);
+
+	public TimeSpan RealtimePollInterval { get; set; } = TimeSpan.FromSeconds(5);
+
 	public TimeSpan DiscoveryProbeTimeout { get; set; } = TimeSpan.FromMilliseconds(1500);
 
 	public TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
 	public TimeSpan IoTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
-	public int MaxMessageBytes { get; set; } = 32 * 1024 * 1024;
+	public int MaxMessageBytes { get; set; } = 64 * 1024 * 1024;
 }
 
 /// <summary>

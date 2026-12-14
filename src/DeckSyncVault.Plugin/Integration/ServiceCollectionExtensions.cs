@@ -64,12 +64,21 @@ public static class ServiceCollectionExtensions
 				PooledConnectionLifetime = TimeSpan.FromMinutes(5),
 			});
 
+		services.AddHttpClient(LocalMcpCredentials.HttpClientName)
+			.ConfigureHttpClient(static c => c.Timeout = TimeSpan.FromSeconds(15))
+			.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+			{
+				AllowAutoRedirect = false,
+				UseProxy = false,
+				PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+			});
+
 		services.TryAddSingleton(TimeProvider.System);
 		services.TryAddSingleton<HostPathResolver>();
-		services.TryAddSingleton<HostSchemaGuard>();
 		services.TryAddSingleton<PreChangeSnapshotStore>();
 		services.TryAddSingleton<SyncAuditLogger>();
-		services.TryAddSingleton<StagedApplyCoordinator>();
+		services.TryAddSingleton<LocalMcpCredentials>();
+		services.TryAddSingleton<LiveMcpDeckApplier>();
 		services.TryAddSingleton<HostStateAdapter>();
 		services.TryAddSingleton<CanonicalSnapshotPackager>();
 		services.TryAddSingleton<SnapshotEnvelopeCipher>();
@@ -83,12 +92,14 @@ public static class ServiceCollectionExtensions
 		services.TryAddSingleton<BackupRestoreCoordinator>();
 		services.TryAddSingleton<SyncConflictStore>();
 		services.TryAddSingleton<PeerIdentityStore>();
+		services.TryAddSingleton<LanSecurityPolicyStore>();
 		services.TryAddSingleton<LanPeerCredentials>();
 		services.TryAddSingleton<LanPeerDiscoveryService>();
 		services.TryAddSingleton<LanPeerTlsChannel>();
 		services.TryAddSingleton<LoopSuppressionTracker>();
 		services.TryAddSingleton<LanSyncCoordinator>();
 		services.TryAddSingleton<VaultStatusTracker>();
+		services.TryAddSingleton<LanRealtimeSyncWatcher>();
 		services.AddHostedService<LanSyncHostedService>();
 
 		return services;

@@ -15,7 +15,14 @@ public sealed class LanPeerConfigFlow : IConfigFlow
 	public const string StepId = "lan-peer";
 	public const string TargetTypeValue = "lan-peer";
 	public const string DiscoveredPeerField = "discoveredPeer";
+	public const string NoPeerSelection = "none";
 	public const string ManualPeerSelection = "manual";
+	public const string PeerDecisionField = "peerDecision";
+	public const string DecisionPair = "pair";
+	public const string DecisionBlock = "block";
+	public const string DiscoveryModeField = "discoveryMode";
+	public const string DiscoveryEnabledValue = "enabled";
+	public const string DiscoveryDisabledValue = "disabled";
 	public const string PeerIdField = "peerId";
 	public const string PeerEndpointField = "peerEndpoint";
 	public const string PinnedFingerprintField = "pinnedFingerprint";
@@ -26,20 +33,23 @@ public sealed class LanPeerConfigFlow : IConfigFlow
 	private readonly PeerIdentityStore _identityStore;
 	private readonly LanPeerCredentials _existingCredentials;
 	private readonly LanPeerDiscoveryService? _discoveryService;
+	private readonly LanSecurityPolicyStore? _securityPolicy;
 
 	public LanPeerConfigFlow(
 		PeerIdentityStore identityStore,
 		LanPeerCredentials existingCredentials,
-		LanPeerDiscoveryService? discoveryService = null)
+		LanPeerDiscoveryService? discoveryService = null,
+		LanSecurityPolicyStore? securityPolicy = null)
 	{
 		_identityStore = identityStore ?? throw new ArgumentNullException(nameof(identityStore));
 		_existingCredentials = existingCredentials ?? throw new ArgumentNullException(nameof(existingCredentials));
 		_discoveryService = discoveryService;
+		_securityPolicy = securityPolicy;
 	}
 
 	public async Task<ConfigFlowResult> StartAsync(IConfigFlowContext context, CancellationToken cancellationToken)
 	{
-		if (_discoveryService is not null)
+		if (_discoveryService is not null && (_securityPolicy?.DiscoveryEnabled ?? true))
 		{
 			await _discoveryService.DiscoverPeersAsync(WizardDiscoveryWait, cancellationToken).ConfigureAwait(false);
 		}
@@ -76,9 +86,28 @@ public sealed class LanPeerConfigFlow : IConfigFlow
 			}
 		}
 
+		var discoveryMode = ReadString(input, DiscoveryModeField)?.Trim();
+		if (!string.IsNullOrWhiteSpace(discoveryMode) && _securityPolicy is not null)
+		{
+			var wantDiscovery = !string.Equals(discoveryMode, DiscoveryDisabledValue, StringComparison.OrdinalIgnoreCase);
+			if (wantDiscovery != _securityPolicy.DiscoveryEnabled)
+			{
+				if (_discoveryService is not null)
+				{
+					await _discoveryService.SetDiscoveryEnabledAsync(wantDiscovery, cancellationToken: cancellationToken).ConfigureAwait(false);
+				}
+				else
+				{
+					_securityPolicy.SetDiscoveryEnabled(wantDiscovery);
+				}
+			}
+		}
+
 		var selectedDiscovery = ReadString(input, DiscoveredPeerField)?.Trim();
+		var isNoSelection = string.Equals(selectedDiscovery, NoPeerSelection, StringComparison.OrdinalIgnoreCase);
 		DiscoveredLanPeer? matchedDiscovered = null;
 		if (!string.IsNullOrWhiteSpace(selectedDiscovery)
+			&& !isNoSelection
 			&& !string.Equals(selectedDiscovery, ManualPeerSelection, StringComparison.OrdinalIgnoreCase)
 			&& _discoveryService is not null)
 		{
@@ -86,7 +115,36 @@ public sealed class LanPeerConfigFlow : IConfigFlow
 				string.Equals(p.FingerprintSha256, selectedDiscovery, StringComparison.OrdinalIgnoreCase));
 		}
 
+		var peerDecision = ReadString(input, PeerDecisionField)?.Trim();
 		var peerId = ReadString(input, PeerIdField)?.Trim();
+		var rawFingerprint = ReadString(input, PinnedFingerprintField);
+
+		if (string.Equals(peerDecision, DecisionBlock, StringComparison.OrdinalIgnoreCase))
+		{
+			var blockFingerprint = string.IsNullOrWhiteSpace(rawFingerprint)
+				? matchedDiscovered?.FingerprintSha256
+				: rawFingerprint;
+
+			if (!LanPeerCredentials.TryNormalizeFingerprint(blockFingerprint, out var normalizedBlockFp))
+			{
+				return FieldError(context, DiscoveredPeerField, Strings.Setup.LanPeer.Errors.SelectPeerToBlock());
+			}
+
+			var blockLabel = !string.IsNullOrWhiteSpace(peerId)
+				? peerId
+				: matchedDiscovered?.PeerId;
+
+			_securityPolicy?.BlockPeer(normalizedBlockFp, blockLabel);
+			_discoveryService?.RemoveDiscoveredPeer(normalizedBlockFp);
+
+			return ConfigFlowResult.Error(BuildStep(context), Strings.Setup.LanPeer.PeerBlockedNotice());
+		}
+
+		if (isNoSelection && string.IsNullOrWhiteSpace(peerId) && string.IsNullOrWhiteSpace(rawFingerprint))
+		{
+			return FieldError(context, DiscoveredPeerField, Strings.Setup.LanPeer.Errors.SelectPeerRequired());
+		}
+
 		if (string.IsNullOrWhiteSpace(peerId) && matchedDiscovered is not null)
 		{
 			peerId = matchedDiscovered.PeerId;
@@ -103,7 +161,6 @@ public sealed class LanPeerConfigFlow : IConfigFlow
 			return FieldError(context, PeerEndpointField, Strings.Setup.LanPeer.Errors.InvalidEndpoint());
 		}
 
-		var rawFingerprint = ReadString(input, PinnedFingerprintField);
 		if (string.IsNullOrWhiteSpace(rawFingerprint) && matchedDiscovered is not null)
 		{
 			rawFingerprint = matchedDiscovered.FingerprintSha256;
@@ -112,6 +169,11 @@ public sealed class LanPeerConfigFlow : IConfigFlow
 		if (!LanPeerCredentials.TryNormalizeFingerprint(rawFingerprint, out var normalizedFingerprint))
 		{
 			return FieldError(context, PinnedFingerprintField, Strings.Setup.LanPeer.Errors.InvalidFingerprint());
+		}
+
+		if (_securityPolicy?.IsBlocked(normalizedFingerprint) == true)
+		{
+			return FieldError(context, PinnedFingerprintField, Strings.Setup.LanPeer.Errors.PeerIsBlocked());
 		}
 
 		var originHostId = _identityStore.PeerId;
@@ -165,7 +227,14 @@ public sealed class LanPeerConfigFlow : IConfigFlow
 		};
 
 		var discoveredPeers = _discoveryService?.GetDiscoveredPeers() ?? [];
-		var discoveredOptions = new List<ActionParameterOption>(discoveredPeers.Count + 1);
+		var discoveredOptions = new List<ActionParameterOption>(discoveredPeers.Count + 2)
+		{
+			new()
+			{
+				Value = NoPeerSelection,
+				Label = Strings.Setup.LanPeer.DiscoveredPeer.NoneOption(),
+			},
+		};
 		foreach (var discovered in discoveredPeers)
 		{
 			discoveredOptions.Add(new ActionParameterOption
@@ -191,10 +260,11 @@ public sealed class LanPeerConfigFlow : IConfigFlow
 		}
 		else
 		{
-			defaultSelection = discoveredPeers.Count > 0
-				? discoveredPeers[0].FingerprintSha256
-				: ManualPeerSelection;
+			// Never pre-select a discovered machine automatically: require explicit user choice.
+			defaultSelection = NoPeerSelection;
 		}
+
+		var discoveryEnabled = _securityPolicy?.DiscoveryEnabled ?? true;
 
 		if (discoveredPeers.Count > 0)
 		{
@@ -236,6 +306,16 @@ public sealed class LanPeerConfigFlow : IConfigFlow
 					defaultValue: _identityStore.PeerId,
 					required: false),
 				ActionParameter.Choice(
+					DiscoveryModeField,
+					[
+						new ActionParameterOption { Value = DiscoveryEnabledValue, Label = Strings.Setup.LanPeer.DiscoveryMode.EnabledOption() },
+						new ActionParameterOption { Value = DiscoveryDisabledValue, Label = Strings.Setup.LanPeer.DiscoveryMode.DisabledOption() },
+					],
+					label: Strings.Setup.LanPeer.DiscoveryMode.Label(),
+					description: Strings.Setup.LanPeer.DiscoveryMode.Description(),
+					defaultValue: discoveryEnabled ? DiscoveryEnabledValue : DiscoveryDisabledValue,
+					required: true),
+				ActionParameter.Choice(
 					DiscoveredPeerField,
 					discoveredOptions,
 					label: Strings.Setup.LanPeer.DiscoveredPeer.Label(),
@@ -243,6 +323,16 @@ public sealed class LanPeerConfigFlow : IConfigFlow
 						? Strings.Setup.LanPeer.DiscoveredPeer.DescriptionFound()
 						: Strings.Setup.LanPeer.DiscoveredPeer.DescriptionEmpty(),
 					defaultValue: defaultSelection,
+					required: true),
+				ActionParameter.Choice(
+					PeerDecisionField,
+					[
+						new ActionParameterOption { Value = DecisionPair, Label = Strings.Setup.LanPeer.Decision.PairOption() },
+						new ActionParameterOption { Value = DecisionBlock, Label = Strings.Setup.LanPeer.Decision.BlockOption() },
+					],
+					label: Strings.Setup.LanPeer.Decision.Label(),
+					description: Strings.Setup.LanPeer.Decision.Description(),
+					defaultValue: DecisionPair,
 					required: true),
 				ActionParameter.Text(
 					PeerIdField,

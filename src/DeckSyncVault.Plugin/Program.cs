@@ -13,6 +13,7 @@ builder.Services.AddDeckSyncVaultHostStorage(
 	{
 		opts.AutoStartListener = true;
 		opts.EnableDiscovery = true;
+		opts.EnableRealtimeAutoSync = true;
 		var portRaw = Environment.GetEnvironmentVariable("DECK_SYNC_VAULT_LAN_PORT");
 		if (int.TryParse(portRaw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var customPort)
 			&& customPort is >= 1 and <= 65535)

@@ -34,7 +34,7 @@ public sealed class CanonicalSnapshotPackager
 	}
 
 	/// <summary>
-	/// Validates the Macro Deck host schema (INV-5), reads only syncable <c>data/</c> files,
+	/// Captures live Macro Deck entities exclusively through <c>macrodeck-mcp/1</c>,
 	/// scans for accidental secret leaks (INV-4), and builds a deterministic <see cref="CanonicalSnapshot"/>.
 	/// </summary>
 	public async Task<CanonicalSnapshot> CaptureFromHostAsync(
@@ -43,10 +43,10 @@ public sealed class CanonicalSnapshotPackager
 		CancellationToken cancellationToken = default)
 	{
 		var sanitizedOrigin = ValidateOriginHostId(originHostId);
-		var inspection = await _hostStateAdapter.InspectHostAsync(cancellationToken).ConfigureAwait(false);
+		var inspection = await _hostStateAdapter.CaptureLiveSnapshotAsync(cancellationToken).ConfigureAwait(false);
 
-		var rawItems = new List<(string RelativePathUnderData, ReadOnlyMemory<byte> Content)>(inspection.SyncableFiles.Count);
-		foreach (var entry in inspection.SyncableFiles)
+		var rawItems = new List<(string RelativePathUnderData, ReadOnlyMemory<byte> Content)>(inspection.SyncableItems.Count);
+		foreach (var entry in inspection.SyncableItems)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
@@ -56,8 +56,7 @@ public sealed class CanonicalSnapshotPackager
 					$"Snapshot candidate '{entry.RelativePathUnderData}' violates INV-4 exclusion policy.");
 			}
 
-			var bytes = await ReadFileSharedAsync(entry.FullPath, cancellationToken).ConfigureAwait(false);
-			rawItems.Add((entry.RelativePathUnderData, bytes));
+			rawItems.Add((entry.RelativePathUnderData, entry.Content));
 		}
 
 		var createdUtc = _timeProvider.GetUtcNow().ToUniversalTime();
@@ -68,7 +67,7 @@ public sealed class CanonicalSnapshotPackager
 				snapshotId,
 				createdUtc,
 				sanitizedOrigin,
-				inspection.FormatMetadata.LatestMigrationId,
+				inspection.ContractVersion,
 				hostPlatform,
 				rawItems,
 				reason,
@@ -368,20 +367,6 @@ public sealed class CanonicalSnapshotPackager
 		};
 
 		return new CanonicalSnapshot(verifiedManifest, verifiedItems);
-	}
-
-	private static async Task<byte[]> ReadFileSharedAsync(string fullPath, CancellationToken cancellationToken)
-	{
-		await using var stream = new FileStream(
-			fullPath,
-			FileMode.Open,
-			FileAccess.Read,
-			FileShare.ReadWrite,
-			bufferSize: 81920,
-			FileOptions.Asynchronous);
-		using var memory = new MemoryStream();
-		await stream.CopyToAsync(memory, cancellationToken).ConfigureAwait(false);
-		return memory.ToArray();
 	}
 
 	private static async Task VerifyNoSensitiveContentAsync(

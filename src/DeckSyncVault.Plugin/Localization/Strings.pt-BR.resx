@@ -16,7 +16,7 @@
     <value>Criar snapshot pré-alteração</value>
   </data>
   <data name="Actions.CreateSnapshot.Description" xml:space="preserve">
-    <value>Valida o esquema do Macro Deck e cria um snapshot datado e sem segredos dos arquivos sincronizáveis do deck.</value>
+    <value>Captura um snapshot datado e sem segredos dos perfis, scripts, automações e variáveis globais ao vivo pela API local oficial do Macro Deck.</value>
   </data>
   <data name="Actions.CreateSnapshot.Reason.Label" xml:space="preserve">
     <value>Motivo</value>
@@ -27,68 +27,38 @@
   <data name="Actions.CreateSnapshot.Reason.Placeholder" xml:space="preserve">
     <value>Antes de edição manual</value>
   </data>
-  <data name="Actions.ApplyTestButton.Name" xml:space="preserve">
-    <value>Aplicar botão de teste no deck</value>
+  <data name="Notifications.DestructiveSyncConfirm.Title" xml:space="preserve">
+    <value>Confirmar alterações recebidas na rede LAN</value>
   </data>
-  <data name="Actions.ApplyTestButton.Description" xml:space="preserve">
-    <value>Valida o formato do host, cria um snapshot pré-alteração, grava atomicamente um botão de teste e verifica recarga ou pede confirmação de reinício.</value>
+  <data name="Notifications.DestructiveSyncConfirm.Apply" xml:space="preserve">
+    <value>Aplicar alterações</value>
   </data>
-  <data name="Actions.ApplyTestButton.ButtonLabel.Label" xml:space="preserve">
-    <value>Rótulo do botão</value>
+  <data name="Notifications.DestructiveSyncConfirm.Keep" xml:space="preserve">
+    <value>Manter local</value>
   </data>
-  <data name="Actions.ApplyTestButton.ButtonLabel.Description" xml:space="preserve">
-    <value>Texto exibido no widget ActionButton de teste.</value>
+  <data name="Notifications.RestoreCompleted" xml:space="preserve">
+    <value>Backup criptografado verificado e restaurado ao vivo pela API local oficial do Macro Deck com snapshot pré-restauração.</value>
   </data>
-  <data name="Actions.ApplyTestButton.ButtonLabel.Placeholder" xml:space="preserve">
-    <value>Teste Deck Sync</value>
+  <data name="Notifications.RollbackCompleted" xml:space="preserve">
+    <value>Rollback ao vivo concluído pela API local oficial do Macro Deck.</value>
   </data>
-  <data name="Actions.ApplyTestButton.ProfileId.Label" xml:space="preserve">
-    <value>ID do perfil</value>
+  <data name="Errors.LocalApiNotConfigured" xml:space="preserve">
+    <value>A API local do Macro Deck (127.0.0.1) ainda não está configurada. Adicione a configuração da API local do Macro Deck no assistente primeiro.</value>
   </data>
-  <data name="Actions.ApplyTestButton.ProfileId.Description" xml:space="preserve">
-    <value>Identificador opcional do perfil. Deixe em branco para usar o perfil padrão.</value>
-  </data>
-  <data name="Actions.ApplyTestButton.FolderId.Label" xml:space="preserve">
-    <value>ID da pasta</value>
-  </data>
-  <data name="Actions.ApplyTestButton.FolderId.Description" xml:space="preserve">
-    <value>Identificador opcional da pasta. Deixe em branco para usar a pasta inicial.</value>
-  </data>
-  <data name="Actions.ApplyTestButton.PositionX.Label" xml:space="preserve">
-    <value>Coluna (X)</value>
-  </data>
-  <data name="Actions.ApplyTestButton.PositionY.Label" xml:space="preserve">
-    <value>Linha (Y)</value>
-  </data>
-  <data name="Actions.ApplyTestButton.BackgroundColor.Label" xml:space="preserve">
-    <value>Cor de fundo</value>
-  </data>
-  <data name="Notifications.RestartRequired.Title" xml:space="preserve">
-    <value>Reinicie o Macro Deck para exibir a atualização do deck</value>
-  </data>
-  <data name="Notifications.RestartRequired.Message" xml:space="preserve">
-    <value>O Deck Sync Vault salvou a alteração do botão com um snapshot pré-alteração. O Macro Deck não recarregou o perfil automaticamente; reinicie o Macro Deck quando puder para ver o botão atualizado.</value>
-  </data>
-  <data name="Notifications.RestartRequired.Acknowledge" xml:space="preserve">
-    <value>Reiniciar depois</value>
-  </data>
-  <data name="Status.RestartRequired" xml:space="preserve">
-    <value>Atualização do deck salva com segurança com snapshot pré-alteração. Reinicie o Macro Deck quando estiver pronto para exibir a alteração.</value>
-  </data>
-  <data name="Errors.HostDataMissing" xml:space="preserve">
-    <value>A pasta de dados do Macro Deck não foi encontrada.</value>
+  <data name="Errors.LocalApiUnavailable" xml:space="preserve">
+    <value>Não foi possível conectar à API local do Macro Deck (127.0.0.1). Confirme se o Macro Deck está aberto e o token local continua válido.</value>
   </data>
   <data name="Errors.HostVersionMismatch" xml:space="preserve">
-    <value>O esquema do banco ou formato de perfil do Macro Deck não é reconhecido. Operação cancelada.</value>
+    <value>A versão de contrato da API local do Macro Deck não é suportada por esta versão do plugin. Operação cancelada.</value>
   </data>
   <data name="Errors.SnapshotVerificationFailed" xml:space="preserve">
-    <value>O snapshot pré-alteração ou conteúdo preparado falhou na verificação de exclusão de segredos e foi rejeitado.</value>
+    <value>O snapshot pré-alteração ou payload falhou na verificação de exclusão de segredos e foi rejeitado.</value>
   </data>
   <data name="Errors.PluginStorageUnavailable" xml:space="preserve">
-    <value>O diretório de dados do plugin não está configurado para armazenar snapshots ou arquivos temporários.</value>
+    <value>O diretório de dados do plugin não está configurado para armazenar snapshots ou estado de sincronização.</value>
   </data>
   <data name="Errors.UnsafePathRejected" xml:space="preserve">
-    <value>O caminho de destino está na lista de exclusão ou fora dos dados sincronizáveis do Macro Deck.</value>
+    <value>O caminho de destino está na lista de exclusão ou fora das entidades sincronizáveis permitidas do Macro Deck.</value>
   </data>
   <data name="Errors.ApplyRolledBack" xml:space="preserve">
     <value>A atualização do deck foi interrompida e revertida para o snapshot pré-alteração.</value>
@@ -96,47 +66,26 @@
   <data name="Errors.ApplyRollbackFailed" xml:space="preserve">
     <value>A atualização do deck falhou e o rollback automático não pôde ser concluído. Verifique o diagnóstico antes de tentar novamente.</value>
   </data>
-  <data name="Errors.InvalidButtonParameters" xml:space="preserve">
-    <value>Um ou mais parâmetros de posição ou rótulo do botão são inválidos para a grade do perfil.</value>
-  </data>
   <data name="Errors.AuditWriteFailed" xml:space="preserve">
-    <value>A atualização do deck foi salva, mas falhou ao gravar o registro local de auditoria.</value>
+    <value>A atualização do deck foi concluída, mas falhou ao gravar o registro local de auditoria.</value>
   </data>
-  <data name="Issues.HostDataMissing.Title" xml:space="preserve">
-    <value>Pasta de dados do Macro Deck não encontrada</value>
+  <data name="Issues.LocalApiNotConfigured.Title" xml:space="preserve">
+    <value>Conecte a API local do Macro Deck (127.0.0.1)</value>
   </data>
-  <data name="Issues.HostDataMissing.Description" xml:space="preserve">
-    <value>O Deck Sync Vault não conseguiu localizar o diretório de dados do Macro Deck nesta máquina.</value>
+  <data name="Issues.LocalApiNotConfigured.Description" xml:space="preserve">
+    <value>O Deck Sync Vault usa a API local oficial do Macro Deck (127.0.0.1) para ler e aplicar decks ao vivo sem acessar arquivos internos e sem IA. Abra a configuração do plugin para informar seu token local.</value>
+  </data>
+  <data name="Issues.LocalApiUnavailable.Title" xml:space="preserve">
+    <value>API local do Macro Deck indisponível</value>
+  </data>
+  <data name="Issues.LocalApiUnavailable.Description" xml:space="preserve">
+    <value>O Deck Sync Vault não conseguiu conectar ao endereço local configurado da API do Macro Deck (127.0.0.1). Verifique a porta e se o token não foi revogado.</value>
   </data>
   <data name="Issues.HostVersionMismatch.Title" xml:space="preserve">
-    <value>Versão de dados do Macro Deck não suportada</value>
+    <value>Contrato da API local do Macro Deck não suportado</value>
   </data>
   <data name="Issues.HostVersionMismatch.Description" xml:space="preserve">
-    <value>O banco de dados local ou formato de perfil do Macro Deck não corresponde à versão suportada.</value>
-  </data>
-  <data name="Issues.HostRestartRequired.Title" xml:space="preserve">
-    <value>Reinicie o Macro Deck para exibir o deck atualizado</value>
-  </data>
-  <data name="Issues.HostRestartRequired.Description" xml:space="preserve">
-    <value>Uma atualização do deck foi salva com segurança com snapshot pré-alteração. Reinicie o Macro Deck quando puder para carregar a alteração do disco.</value>
-  </data>
-  <data name="Issues.HostRestartRequired.ActionLabel" xml:space="preserve">
-    <value>Dispensar lembrete</value>
-  </data>
-  <data name="Issues.HostRestartRequired.ResolvedMessage" xml:space="preserve">
-    <value>Lembrete de reinício limpo. Reinicie o Macro Deck quando quiser carregar as alterações salvas no perfil.</value>
-  </data>
-  <data name="Issues.ApplyRollbackFailed.Title" xml:space="preserve">
-    <value>Atualização interrompida exige recuperação</value>
-  </data>
-  <data name="Issues.ApplyRollbackFailed.Description" xml:space="preserve">
-    <value>Uma atualização interrompida do deck não concluiu o rollback automático. Tente a recuperação novamente para restaurar os arquivos sincronizáveis do snapshot.</value>
-  </data>
-  <data name="Issues.ApplyRollbackFailed.ActionLabel" xml:space="preserve">
-    <value>Tentar recuperação novamente</value>
-  </data>
-  <data name="Issues.ApplyRollbackFailed.RetryFailed" xml:space="preserve">
-    <value>A recuperação da atualização interrompida ainda falhou. Verifique os logs do plugin e a pasta de snapshots.</value>
+    <value>A API local do Macro Deck informou uma versão de contrato não suportada (esperado macrodeck-mcp/1).</value>
   </data>
   <data name="Issues.AuditLogFailed.Title" xml:space="preserve">
     <value>Falha ao gravar log de auditoria de sincronização</value>
@@ -148,7 +97,7 @@
     <value>Dispensar</value>
   </data>
   <data name="Issues.RecheckHost" xml:space="preserve">
-    <value>Verificar host novamente</value>
+    <value>Verificar API local novamente</value>
   </data>
   <data name="Issues.UnknownIssue" xml:space="preserve">
     <value>Identificador de problema de diagnóstico desconhecido.</value>
@@ -157,7 +106,7 @@
     <value>Enviar backup criptografado para o GitHub</value>
   </data>
   <data name="Actions.PushGitHubBackup.Description" xml:space="preserve">
-    <value>Valida o esquema do host, criptografa os dados sincronizáveis com sua chave de recuperação e envia um snapshot datado para o repositório privado no GitHub.</value>
+    <value>Captura as entidades ao vivo pela API local do Macro Deck, criptografa com sua chave de recuperação e envia um snapshot datado para o repositório privado no GitHub.</value>
   </data>
   <data name="Actions.PushGitHubBackup.Reason.Label" xml:space="preserve">
     <value>Motivo</value>
@@ -271,7 +220,7 @@
     <value>Restaurar backup criptografado do GitHub</value>
   </data>
   <data name="Actions.RestoreGitHubBackup.Description" xml:space="preserve">
-    <value>Baixa, descriptografa, valida hashes SHA-256, cria snapshot pré-restauração e restaura atomicamente um backup do GitHub.</value>
+    <value>Baixa, descriptografa, valida hashes SHA-256, cria snapshot pré-restauração e restaura um backup do GitHub ao vivo pela API local do Macro Deck sem reiniciar.</value>
   </data>
   <data name="Actions.RestoreGitHubBackup.SnapshotId.Label" xml:space="preserve">
     <value>ID do snapshot</value>
@@ -287,12 +236,6 @@
   </data>
   <data name="Actions.RestoreGitHubBackup.RecoveryKey.Description" xml:space="preserve">
     <value>Chave de recuperação opcional. Deixe em branco para usar a chave salva na configuração do Macro Deck.</value>
-  </data>
-  <data name="Notifications.RestoreRestartRequired.Message" xml:space="preserve">
-    <value>O Deck Sync Vault validou e restaurou seu snapshot criptografado com cópia de segurança pré-restauração. Reinicie o Macro Deck quando puder para carregar os perfis e botões restaurados.</value>
-  </data>
-  <data name="Status.RestoreRestartRequired" xml:space="preserve">
-    <value>Backup criptografado validado e restaurado com segurança com snapshot pré-restauração. Reinicie o Macro Deck quando puder para carregar o estado restaurado.</value>
   </data>
   <data name="Errors.GitHubSnapshotNotFound" xml:space="preserve">
     <value>O snapshot criptografado solicitado não foi encontrado no repositório privado do GitHub.</value>
@@ -379,13 +322,13 @@
     <value>Enviar backup criptografado para o Google Drive</value>
   </data>
   <data name="Actions.PushGoogleDriveBackup.Description" xml:space="preserve">
-    <value>Valida o esquema do host, criptografa os dados sincronizáveis com sua chave de recuperação e envia um snapshot datado para o Google Drive.</value>
+    <value>Captura as entidades ao vivo pela API local do Macro Deck, criptografa com sua chave de recuperação e envia um snapshot datado para o Google Drive.</value>
   </data>
   <data name="Actions.RestoreGoogleDriveBackup.Name" xml:space="preserve">
     <value>Restaurar backup criptografado do Google Drive</value>
   </data>
   <data name="Actions.RestoreGoogleDriveBackup.Description" xml:space="preserve">
-    <value>Baixa, descriptografa, valida hashes SHA-256, cria snapshot pré-restauração e restaura atomicamente um backup do Google Drive.</value>
+    <value>Baixa, descriptografa, valida hashes SHA-256, cria snapshot pré-restauração e restaura um backup do Google Drive ao vivo pela API local do Macro Deck sem reiniciar.</value>
   </data>
   <data name="Actions.RestoreGoogleDriveBackup.SnapshotId.Description" xml:space="preserve">
     <value>ID opcional do snapshot para restaurar. Deixe em branco para restaurar o mais recente do Google Drive.</value>
@@ -565,37 +508,31 @@
     <value>As duas versões continuam salvas com segurança em quarentena até você executar Resolver conflito de sincronização.</value>
   </data>
   <data name="Actions.RollbackLatestSnapshot.Name" xml:space="preserve">
-    <value>Rollback em 1 clique para snapshot anterior</value>
+    <value>Rollback ou desfazer ao vivo em 1 clique</value>
   </data>
   <data name="Actions.RollbackLatestSnapshot.Description" xml:space="preserve">
-    <value>Restaura os arquivos sincronizáveis do Macro Deck a partir do snapshot pré-alteração mais recente, preservando chaves locais e pareamentos de tablets.</value>
+    <value>Desfaz o lote ao vivo mais recente pela API oficial do Macro Deck ou restaura um snapshot pré-alteração ao vivo sem reiniciar.</value>
   </data>
   <data name="Actions.RollbackLatestSnapshot.SnapshotId.Label" xml:space="preserve">
     <value>ID do snapshot (opcional)</value>
   </data>
   <data name="Actions.RollbackLatestSnapshot.SnapshotId.Description" xml:space="preserve">
-    <value>Deixe em branco para reverter imediatamente para o snapshot pré-alteração local mais recente.</value>
+    <value>Deixe em branco para desfazer a alteração ao vivo mais recente ou restaurar o último snapshot pré-alteração.</value>
   </data>
   <data name="Actions.RollbackLatestSnapshot.SnapshotId.Placeholder" xml:space="preserve">
-    <value>Snapshot mais recente</value>
-  </data>
-  <data name="Notifications.RollbackRestartRequired.Message" xml:space="preserve">
-    <value>O Deck Sync Vault reverteu os arquivos sincronizáveis do deck para o snapshot anterior, preservando chaves locais e pareamentos. Reinicie o Macro Deck quando puder para exibir o deck restaurado.</value>
-  </data>
-  <data name="Status.RollbackRestartRequired" xml:space="preserve">
-    <value>Rollback local concluído com segurança. Reinicie o Macro Deck quando puder para carregar o estado restaurado.</value>
+    <value>Último desfazer ou snapshot</value>
   </data>
   <data name="Errors.NoLocalSnapshotsAvailable" xml:space="preserve">
-    <value>Nenhum snapshot local pré-alteração está disponível para rollback.</value>
+    <value>Nenhuma alteração ao vivo recente ou snapshot pré-alteração está disponível para rollback.</value>
   </data>
   <data name="Errors.LocalSnapshotNotFound" xml:space="preserve">
     <value>O ID de snapshot local informado não foi encontrado.</value>
   </data>
   <data name="Variables.HostReady.Name" xml:space="preserve">
-    <value>Host pronto</value>
+    <value>API local pronta</value>
   </data>
   <data name="Variables.HostReady.Description" xml:space="preserve">
-    <value>Verdadeiro quando o armazenamento e o esquema do Macro Deck passaram na validação.</value>
+    <value>Verdadeiro quando a API local oficial do Macro Deck (127.0.0.1) está configurada e acessível.</value>
   </data>
   <data name="Variables.GitHubConfigured.Name" xml:space="preserve">
     <value>Backup GitHub configurado</value>
@@ -650,5 +587,146 @@
   </data>
   <data name="Variables.LastOperation.Description" xml:space="preserve">
     <value>Resumo da operação mais recente de backup, sincronização ou rollback do Deck Sync Vault.</value>
+  </data>
+  <data name="Setup.Target.LocalMcp" xml:space="preserve">
+    <value>Atualização na tela sem reiniciar (API local do Macro Deck)</value>
+  </data>
+  <data name="Setup.LocalMcp.Title" xml:space="preserve">
+    <value>Atualização na tela sem reiniciar (API local do Macro Deck)</value>
+  </data>
+  <data name="Setup.LocalMcp.Description" xml:space="preserve">
+    <value>Conecta o Deck Sync Vault à API local deste computador (127.0.0.1) para aplicar perfis, pastas, botões, scripts e automações na tela na hora, sem precisar reiniciar o Macro Deck. Não usa IA.</value>
+  </data>
+  <data name="Setup.LocalMcp.Instructions" xml:space="preserve">
+    <value>No Macro Deck, abra Configurações &gt; Clientes de IA &gt; Criar token (é apenas o token da API local do Macro Deck; mantenha 'Permitir clientes de IA em outros dispositivos' DESATIVADO) e cole abaixo. Fica criptografado e só conversa com 127.0.0.1.</value>
+  </data>
+  <data name="Setup.LocalMcp.Endpoint.Label" xml:space="preserve">
+    <value>URL da API local do Macro Deck (somente 127.0.0.1)</value>
+  </data>
+  <data name="Setup.LocalMcp.Endpoint.Description" xml:space="preserve">
+    <value>Endereço local exibido em Configurações &gt; Clientes de IA (por exemplo: http://127.0.0.1:8193/mcp). Endereços remotos são recusados.</value>
+  </data>
+  <data name="Setup.LocalMcp.Token.Label" xml:space="preserve">
+    <value>Token da API local do Macro Deck (mdmcp_...)</value>
+  </data>
+  <data name="Setup.LocalMcp.Token.Description" xml:space="preserve">
+    <value>Token local criado em Configurações &gt; Clientes de IA neste computador. Usado apenas para atualizar o deck sem reiniciar; nunca é sincronizado nem enviado para backup.</value>
+  </data>
+  <data name="Setup.LocalMcp.Errors.InvalidEndpoint" xml:space="preserve">
+    <value>Informe uma URL local válida (127.0.0.1 ou localhost), como http://127.0.0.1:8193/mcp.</value>
+  </data>
+  <data name="Setup.LocalMcp.Errors.InvalidToken" xml:space="preserve">
+    <value>Informe um token válido da API local criado em Configurações &gt; Clientes de IA.</value>
+  </data>
+  <data name="Setup.LocalMcp.Errors.ConnectionFailed" xml:space="preserve">
+    <value>Não foi possível autenticar na API local do Macro Deck. Verifique a porta em Configurações &gt; Clientes de IA e confirme se o token não foi revogado.</value>
+  </data>
+  <data name="Setup.LanPeer.DiscoveredPeer.NoneOption" xml:space="preserve">
+    <value>-- Selecione uma máquina da rede ou Entrada manual --</value>
+  </data>
+  <data name="Setup.LanPeer.DiscoveryMode.Label" xml:space="preserve">
+    <value>Descoberta automática na rede local (UDP 47832)</value>
+  </data>
+  <data name="Setup.LanPeer.DiscoveryMode.Description" xml:space="preserve">
+    <value>Desative para manter este computador invisível na descoberta automática e usar apenas IP/hostname manual.</value>
+  </data>
+  <data name="Setup.LanPeer.DiscoveryMode.EnabledOption" xml:space="preserve">
+    <value>Ativada (visível na rede local para pareamento via DHCP)</value>
+  </data>
+  <data name="Setup.LanPeer.DiscoveryMode.DisabledOption" xml:space="preserve">
+    <value>Desativada (invisível na rede; apenas IP/hostname manual)</value>
+  </data>
+  <data name="Setup.LanPeer.Decision.Label" xml:space="preserve">
+    <value>Ação para a máquina selecionada</value>
+  </data>
+  <data name="Setup.LanPeer.Decision.Description" xml:space="preserve">
+    <value>Escolha explicitamente entre aceitar e parear a máquina selecionada ou recusá-la e bloqueá-la na rede.</value>
+  </data>
+  <data name="Setup.LanPeer.Decision.PairOption" xml:space="preserve">
+    <value>Aceitar e parear esta máquina (TLS mútuo)</value>
+  </data>
+  <data name="Setup.LanPeer.Decision.BlockOption" xml:space="preserve">
+    <value>Recusar e bloquear esta máquina na rede</value>
+  </data>
+  <data name="Setup.LanPeer.PeerBlockedNotice" xml:space="preserve">
+    <value>Máquina recusada e adicionada à lista local de bloqueio. Ela foi ocultada da descoberta e será rejeitada no handshake TLS mútuo.</value>
+  </data>
+  <data name="Setup.LanPeer.Errors.SelectPeerRequired" xml:space="preserve">
+    <value>Selecione explicitamente uma máquina descoberta na lista ou escolha Entrada manual antes de continuar.</value>
+  </data>
+  <data name="Setup.LanPeer.Errors.SelectPeerToBlock" xml:space="preserve">
+    <value>Selecione uma máquina descoberta (ou informe o fingerprint SHA-256) para recusar e bloquear.</value>
+  </data>
+  <data name="Setup.LanPeer.Errors.PeerIsBlocked" xml:space="preserve">
+    <value>Esta máquina está bloqueada na política local de rede LAN. Desbloqueie primeiro na ação Gerenciar acesso e bloqueio na rede LAN.</value>
+  </data>
+  <data name="Actions.SyncLanPeer.AllPairedPeersOption" xml:space="preserve">
+    <value>Todos os computadores LAN pareados</value>
+  </data>
+  <data name="Actions.ResolveSyncConflict.AllConflictsOption" xml:space="preserve">
+    <value>Todos os conflitos pendentes (lote atômico)</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Name" xml:space="preserve">
+    <value>Gerenciar acesso e bloqueio na rede LAN</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Description" xml:space="preserve">
+    <value>Permite recusar/bloquear ou desbloquear máquinas descobertas na rede e ativar ou desativar a descoberta automática UDP 47832.</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operation.Label" xml:space="preserve">
+    <value>Ação de segurança</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operation.Description" xml:space="preserve">
+    <value>Escolha bloquear/desbloquear uma máquina da rede ou ativar/desativar a descoberta automática.</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operations.BlockPeer" xml:space="preserve">
+    <value>Recusar / Bloquear máquina descoberta</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operations.UnblockPeer" xml:space="preserve">
+    <value>Desbloquear máquina bloqueada</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operations.DisableDiscovery" xml:space="preserve">
+    <value>Desativar descoberta automática na rede (UDP 47832)</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operations.EnableDiscovery" xml:space="preserve">
+    <value>Ativar descoberta automática na rede (UDP 47832)</value>
+  </data>
+  <data name="Actions.ManageLanAccess.PeerFingerprint.Label" xml:space="preserve">
+    <value>Computador (para bloquear / desbloquear)</value>
+  </data>
+  <data name="Actions.ManageLanAccess.PeerFingerprint.Description" xml:space="preserve">
+    <value>Selecione um computador descoberto para bloquear ou um bloqueado para liberar.</value>
+  </data>
+  <data name="Actions.ManageLanAccess.PeerFingerprint.Placeholder" xml:space="preserve">
+    <value>Selecione um computador</value>
+  </data>
+  <data name="Notifications.LanSyncTitle" xml:space="preserve">
+    <value>Deck Sync Vault - Sincronização LAN</value>
+  </data>
+  <data name="Notifications.LanAccessTitle" xml:space="preserve">
+    <value>Deck Sync Vault - Segurança LAN</value>
+  </data>
+  <data name="Notifications.LanDiscoveryDisabled" xml:space="preserve">
+    <value>Descoberta automática LAN (UDP 47832) desativada. Apenas máquinas já pareadas podem sincronizar.</value>
+  </data>
+  <data name="Notifications.LanDiscoveryEnabled" xml:space="preserve">
+    <value>Descoberta automática LAN (UDP 47832) ativada para pareamento via DHCP.</value>
+  </data>
+  <data name="Notifications.LanPeerUnblocked" xml:space="preserve">
+    <value>Computador removido da lista local de bloqueio LAN.</value>
+  </data>
+  <data name="Errors.LanPeerNotBlocked" xml:space="preserve">
+    <value>Este fingerprint não está na lista local de bloqueio LAN.</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operations.DisableRealtimeSync" xml:space="preserve">
+    <value>Pausar sincronização automática em tempo real</value>
+  </data>
+  <data name="Actions.ManageLanAccess.Operations.EnableRealtimeSync" xml:space="preserve">
+    <value>Ativar sincronização automática em tempo real</value>
+  </data>
+  <data name="Notifications.RealtimeSyncDisabled" xml:space="preserve">
+    <value>Sincronização automática em tempo real pausada. Você ainda pode sincronizar manualmente quando quiser.</value>
+  </data>
+  <data name="Notifications.RealtimeSyncEnabled" xml:space="preserve">
+    <value>Sincronização automática em tempo real ativada: edições no deck sincronizam sozinhas com seus PCs pareados.</value>
   </data>
 </root>

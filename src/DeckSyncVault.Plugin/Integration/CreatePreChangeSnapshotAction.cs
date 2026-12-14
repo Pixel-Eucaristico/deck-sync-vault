@@ -101,10 +101,15 @@ public sealed class CreatePreChangeSnapshotAction : IActionDefinition
 			{
 				throw;
 			}
-			catch (HostDataNotFoundException ex)
+			catch (HostApiNotConfiguredException ex)
 			{
-				_logger.Warning("Pre-change snapshot aborted because host data was missing: {Message}", ex.Message);
-				return ActionResult.Failed(ActionErrorCodes.NotFound, Strings.Errors.HostDataMissing());
+				_logger.Warning("Pre-change snapshot aborted because local Macro Deck API is not configured: {Message}", ex.Message);
+				return ActionResult.Failed(ActionErrorCodes.NotConfigured, Strings.Errors.LocalApiNotConfigured());
+			}
+			catch (HostApiUnavailableException ex)
+			{
+				_logger.Warning("Pre-change snapshot aborted because local Macro Deck API is unavailable: {Message}", ex.Message);
+				return ActionResult.Failed(ActionErrorCodes.Unavailable, Strings.Errors.LocalApiUnavailable());
 			}
 			catch (HostVersionMismatchException ex)
 			{

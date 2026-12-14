@@ -39,6 +39,7 @@ public sealed class LanPeerTlsChannel : IDisposable
 	private readonly LanPeerCredentials _peerCredentials;
 	private readonly LanSyncOptions _options;
 	private readonly ILogger _logger;
+	private readonly LanSecurityPolicyStore? _securityPolicy;
 	private readonly Lock _listenerLock = new();
 
 	private TcpListener? _listener;
@@ -49,12 +50,14 @@ public sealed class LanPeerTlsChannel : IDisposable
 		PeerIdentityStore identityStore,
 		LanPeerCredentials peerCredentials,
 		IOptions<LanSyncOptions> options,
-		ILogger logger)
+		ILogger logger,
+		LanSecurityPolicyStore? securityPolicy = null)
 	{
 		_identityStore = identityStore ?? throw new ArgumentNullException(nameof(identityStore));
 		_peerCredentials = peerCredentials ?? throw new ArgumentNullException(nameof(peerCredentials));
 		_options = options?.Value ?? throw new ArgumentNullException(nameof(options));
 		_logger = (logger ?? throw new ArgumentNullException(nameof(logger))).ForContext<LanPeerTlsChannel>();
+		_securityPolicy = securityPolicy;
 	}
 
 	/// <summary>
@@ -164,6 +167,13 @@ public sealed class LanPeerTlsChannel : IDisposable
 	{
 		ArgumentNullException.ThrowIfNull(peer);
 		ArgumentNullException.ThrowIfNull(request);
+
+		if (_securityPolicy?.IsBlocked(peer.PinnedCertificateSha256) == true)
+		{
+			throw new LanPeerTransportException(
+				"peer-blocked",
+				$"LAN peer '{peer.PeerId}' is blocked by the local LAN security policy.");
+		}
 
 		using var tcpClient = new TcpClient();
 		using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -293,7 +303,7 @@ public sealed class LanPeerTlsChannel : IDisposable
 			await using var sslStream = new SslStream(
 				client.GetStream(),
 				leaveInnerStreamOpen: false,
-				userCertificateValidationCallback: (_, cert, _, _) => ValidateAnyPinnedCertificate(allowedPeers, cert));
+				userCertificateValidationCallback: (_, cert, _, _) => ValidateAnyPinnedCertificate(allowedPeers, _securityPolicy, cert));
 
 			using var ioCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 			ioCts.CancelAfter(_options.IoTimeout);
@@ -357,7 +367,10 @@ public sealed class LanPeerTlsChannel : IDisposable
 		}
 	}
 
-	private static bool ValidateAnyPinnedCertificate(IReadOnlyList<LanPeerConfigSnapshot> allowedPeers, X509Certificate? cert)
+	private static bool ValidateAnyPinnedCertificate(
+		IReadOnlyList<LanPeerConfigSnapshot> allowedPeers,
+		LanSecurityPolicyStore? securityPolicy,
+		X509Certificate? cert)
 	{
 		if (cert is null || allowedPeers.Count == 0)
 		{
@@ -366,11 +379,24 @@ public sealed class LanPeerTlsChannel : IDisposable
 
 		if (cert is X509Certificate2 cert2)
 		{
-			return MatchesAnyPeer(allowedPeers, cert2);
+			return IsAllowedAndNotBlocked(allowedPeers, securityPolicy, cert2);
 		}
 
 		using var converted = new X509Certificate2(cert);
-		return MatchesAnyPeer(allowedPeers, converted);
+		return IsAllowedAndNotBlocked(allowedPeers, securityPolicy, converted);
+	}
+
+	private static bool IsAllowedAndNotBlocked(
+		IReadOnlyList<LanPeerConfigSnapshot> allowedPeers,
+		LanSecurityPolicyStore? securityPolicy,
+		X509Certificate2 cert)
+	{
+		if (securityPolicy is not null && securityPolicy.IsBlocked(PeerIdentityStore.ComputeSha256Fingerprint(cert)))
+		{
+			return false;
+		}
+
+		return MatchesAnyPeer(allowedPeers, cert);
 	}
 
 	private static bool MatchesAnyPeer(IReadOnlyList<LanPeerConfigSnapshot> allowedPeers, X509Certificate2 cert)

@@ -15,16 +15,12 @@ namespace DeckSyncVault.Plugin.Tests;
 public sealed class CanonicalSnapshotPackagerTests
 {
 	private const string OriginHostWindows = "workstation-win";
-	private const string SupportedLatestMigration = "20261127204435_AddDeviceStarterProfilePending";
 	private static readonly DateTimeOffset FixedUtc = new(2026, 12, 12, 21, 15, 0, TimeSpan.Zero);
 
 	[Test]
-	public async Task Captures_syncable_files_in_deterministic_order_excluding_local_identity_and_secrets()
+	public async Task Captures_live_api_entities_in_deterministic_order_excluding_non_global_variables_and_secrets()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithSupported312Migrations();
-
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 		using var env = CreatePackager(fixture, new FixedTimeProvider(FixedUtc));
 
 		var first = await env.Packager.CaptureFromHostAsync(OriginHostWindows, reason: "manual-backup");
@@ -34,23 +30,22 @@ public sealed class CanonicalSnapshotPackagerTests
 		{
 			Assert.That(first.Manifest.FormatVersion, Is.EqualTo(CanonicalSnapshotManifest.CurrentFormatVersion));
 			Assert.That(first.Manifest.OriginHostId, Is.EqualTo(OriginHostWindows));
-			Assert.That(first.Manifest.HostSchemaVersion, Is.EqualTo(SupportedLatestMigration));
+			Assert.That(first.Manifest.HostSchemaVersion, Is.EqualTo(LiveMcpDeckApplier.SupportedContractVersion));
 			Assert.That(first.Manifest.CreatedUtc, Is.EqualTo(FixedUtc));
 			Assert.That(first.Manifest.Reason, Is.EqualTo("manual-backup"));
-			Assert.That(first.Items, Has.Count.EqualTo(7));
+			Assert.That(first.Items, Has.Count.EqualTo(4));
 			Assert.That(first.Manifest.PayloadSha256, Is.EqualTo(second.Manifest.PayloadSha256));
 		});
 
 		var paths = first.Items.Select(static i => i.RelativePathUnderData).ToArray();
 		Assert.That(paths, Is.EqualTo(paths.OrderBy(static p => p, StringComparer.Ordinal).ToArray()));
+		Assert.That(paths, Has.Member("profiles/78431ebb-0ebd-4767-86ca-3ba89997f6b0.json"));
+		Assert.That(paths, Has.Member("scripts/toggle-mic.json"));
+		Assert.That(paths, Has.Member("automations/morning-routine.json"));
+		Assert.That(paths, Has.Member("variables/stream_mode.json"));
+		Assert.That(paths, Has.None.Contains("var-script-local"));
+		Assert.That(paths, Has.None.Contains("integration-data/"));
 
-		Assert.That(paths, Does.Not.Contain("keys/host-identity.pem"));
-		Assert.That(paths, Does.Not.Contain("companion-app/pairings.json"));
-		Assert.That(paths, Does.Not.Contain("database.db"));
-		Assert.That(paths.Any(static p => p.Contains("secret-approvals", StringComparison.OrdinalIgnoreCase)), Is.False);
-		Assert.That(paths.Any(static p => p.Contains("icons/staging", StringComparison.OrdinalIgnoreCase)), Is.False);
-
-		Assert.That(first.Items, Is.Not.Empty);
 		foreach (var item in first.Items)
 		{
 			var expectedHash = Convert.ToHexStringLower(SHA256.HashData(item.Content.Span));
@@ -60,13 +55,10 @@ public sealed class CanonicalSnapshotPackagerTests
 	}
 
 	[Test]
-	public void Aborts_capture_with_version_mismatch_when_host_schema_is_unrecognized()
+	public void Aborts_capture_with_version_mismatch_when_api_contract_is_unsupported()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithDatabaseMigrations(
-				"20261017111127_Initial",
-				"20270501120000_UnknownFutureMigration");
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
+		fixture.McpServer.ContractVersion = "macrodeck-mcp/2";
 
 		using var env = CreatePackager(fixture, new FixedTimeProvider(FixedUtc));
 
@@ -75,15 +67,11 @@ public sealed class CanonicalSnapshotPackagerTests
 	}
 
 	[Test]
-	public void Rejects_capture_when_syncable_file_contains_sensitive_secret_material()
+	public void Rejects_capture_when_live_entity_contains_sensitive_secret_material()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: false)
-			.WithSupported312Migrations();
-
-		// Synthetic GitHub PAT format split across string literals to avoid static literal false positives.
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 		var syntheticToken = string.Concat("ghp_", new string('A', 36));
-		fixture.WriteFileUnderData("scripts/accidental-secret.ps1", $"$token = '{syntheticToken}'");
+		fixture.McpServer.UpsertScript("accidental-secret", "Accidental", description: $"token={syntheticToken}");
 
 		using var env = CreatePackager(fixture, new FixedTimeProvider(FixedUtc));
 
@@ -95,6 +83,7 @@ public sealed class CanonicalSnapshotPackagerTests
 	[TestCase("keys/host-identity.pem")]
 	[TestCase("companion-app/pairings.json")]
 	[TestCase("database.db")]
+	[TestCase("integration-data/app.macro-deck.system/audio.json")]
 	[TestCase("profiles/secret-approvals/backfilled/approval.json")]
 	[TestCase("icons/staging/pending.webp")]
 	public void Rejects_build_with_excluded_or_traversal_path(string invalidPath)
@@ -104,7 +93,7 @@ public sealed class CanonicalSnapshotPackagerTests
 				snapshotId: "20261212T211500Z-test0001",
 				createdUtc: FixedUtc,
 				originHostId: OriginHostWindows,
-				hostSchemaVersion: SupportedLatestMigration,
+				hostSchemaVersion: LiveMcpDeckApplier.SupportedContractVersion,
 				hostPlatform: "win-x64",
 				rawItems: [(invalidPath, Encoding.UTF8.GetBytes("{\"ok\":true}"))]));
 	}
@@ -117,7 +106,7 @@ public sealed class CanonicalSnapshotPackagerTests
 				snapshotId: "20261212T211500Z-dup00001",
 				createdUtc: FixedUtc,
 				originHostId: OriginHostWindows,
-				hostSchemaVersion: SupportedLatestMigration,
+				hostSchemaVersion: LiveMcpDeckApplier.SupportedContractVersion,
 				hostPlatform: "win-x64",
 				rawItems:
 				[
@@ -129,10 +118,7 @@ public sealed class CanonicalSnapshotPackagerTests
 	[Test]
 	public async Task Compressed_payload_round_trip_preserves_bytes_and_rejects_corrupted_item_sha256()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: false)
-			.WithSupported312Migrations();
-
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 		using var env = CreatePackager(fixture, new FixedTimeProvider(FixedUtc));
 		var captured = await env.Packager.CaptureFromHostAsync(OriginHostWindows);
 
@@ -143,7 +129,6 @@ public sealed class CanonicalSnapshotPackagerTests
 
 		Assert.That(restored.Manifest.PayloadSha256, Is.EqualTo(captured.Manifest.PayloadSha256));
 		Assert.That(restored.Items, Has.Count.EqualTo(captured.Items.Count));
-		Assert.That(restored.Items, Is.Not.Empty);
 
 		for (var i = 0; i < captured.Items.Count; i++)
 		{
@@ -152,7 +137,6 @@ public sealed class CanonicalSnapshotPackagerTests
 			Assert.That(restored.Items[i].Content.ToArray(), Is.EqualTo(captured.Items[i].Content.ToArray()));
 		}
 
-		// Tamper with a single item's base64 bytes inside the decompressed JSON while keeping the manifest SHA-256 unchanged.
 		var rawJson = DecompressGzipToString(compressed);
 		using var doc = JsonDocument.Parse(rawJson);
 		var firstBase64 = doc.RootElement.GetProperty("items")[0].GetProperty("contentBase64").GetString()!;
@@ -174,7 +158,7 @@ public sealed class CanonicalSnapshotPackagerTests
 			CanonicalSnapshotPackager.DeserializeAndVerifyCompressedPayloadAsync(
 				Encoding.UTF8.GetBytes("not-gzip-data")));
 
-		var unsupportedVersionJson = """{"manifest":{"formatVersion":99,"snapshotId":"s1","createdUtc":"2026-12-12T21:15:00Z","originHostId":"h1","hostSchemaVersion":"v1","hostPlatform":"win-x64","items":[],"payloadSha256":"abc"},"items":[]}""";
+		var unsupportedVersionJson = """{"manifest":{"formatVersion":99,"snapshotId":"s1","createdUtc":"2026-12-12T21:15:00Z","originHostId":"h1","hostSchemaVersion":"macrodeck-mcp/1","hostPlatform":"win-x64","items":[],"payloadSha256":"abc"},"items":[]}""";
 		var compressed = CompressGzip(Encoding.UTF8.GetBytes(unsupportedVersionJson));
 
 		Assert.ThrowsAsync<SnapshotFormatException>(() =>
@@ -185,28 +169,28 @@ public sealed class CanonicalSnapshotPackagerTests
 	{
 		var options = Options.Create(new HostStorageOptions
 		{
-			HostDataDirectoryOverride = fixture.HostRootDirectory,
 			PluginDataDirectoryOverride = fixture.PluginDataDirectory,
 		});
 		var resolver = new HostPathResolver(options, Options.Create(new PluginHostOptions()));
-		var guard = new HostSchemaGuard(timeProvider);
 		var snapshotStore = new PreChangeSnapshotStore(resolver, options, timeProvider);
 		var auditLogger = new SyncAuditLogger(resolver, timeProvider, Logger.None);
-		var coordinator = new StagedApplyCoordinator(resolver, guard, snapshotStore, auditLogger, timeProvider, Logger.None);
-		var adapter = new HostStateAdapter(resolver, guard, snapshotStore, coordinator, auditLogger, Logger.None);
+		var mcpCreds = new LocalMcpCredentials();
+		mcpCreds.Update(FakeMacroDeckMcpServer.CreateDefaultCredentials());
+		var applier = new LiveMcpDeckApplier(new RoutingHttpClientFactory(fixture.McpServer), mcpCreds, Logger.None);
+		var adapter = new HostStateAdapter(applier, snapshotStore, auditLogger, timeProvider, Logger.None);
 		var packager = new CanonicalSnapshotPackager(adapter, timeProvider);
-		return new PackagerEnvironment(packager, coordinator, auditLogger, snapshotStore);
+		return new PackagerEnvironment(packager, adapter, auditLogger, snapshotStore);
 	}
 
 	private sealed record PackagerEnvironment(
 		CanonicalSnapshotPackager Packager,
-		StagedApplyCoordinator Coordinator,
+		HostStateAdapter Adapter,
 		SyncAuditLogger AuditLogger,
 		PreChangeSnapshotStore SnapshotStore) : IDisposable
 	{
 		public void Dispose()
 		{
-			Coordinator.Dispose();
+			Adapter.Dispose();
 			AuditLogger.Dispose();
 			SnapshotStore.Dispose();
 		}

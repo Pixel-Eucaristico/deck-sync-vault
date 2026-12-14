@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using DeckSyncVault.Plugin.HostStorage;
 using NUnit.Framework;
 
@@ -7,66 +6,14 @@ namespace DeckSyncVault.Plugin.Tests;
 [TestFixture]
 public sealed class HostExclusionPolicyTests
 {
-	private static readonly string[] ExpectedSyncablePaths =
-	[
-		"automations/morning-routine.json",
-		"fonts/custom-font.ttf",
-		"icons/packs/0199b6f2-7c1e-7a3d-9e51-5f0c2a8d4b61/icons/sample/128.webp",
-		"icons/packs/0199b6f2-7c1e-7a3d-9e51-5f0c2a8d4b61/pack.json",
-		"integration-data/app.macro-deck.system/system-audio-devices.json",
-		"profiles/78431ebb-0ebd-4767-86ca-3ba89997f6b0.json",
-		"scripts/toggle-mic.json",
-	];
-
-	[Test]
-	public void Enumerates_syncable_entities_and_excludes_secrets_and_identity_dirs()
-	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true);
-
-		var files = HostExclusionPolicy.EnumerateSyncableFiles(fixture.DataDirectory);
-		var relativePaths = files.Select(static f => f.RelativePathUnderData).ToArray();
-
-		Assert.That(relativePaths, Is.EquivalentTo(ExpectedSyncablePaths));
-	}
-
-	[Test]
-	public void EnumerateSyncableFiles_skips_reparse_and_symlink_directories_under_data()
-	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: false);
-
-		var externalDir = Path.Combine(fixture.RootDirectory, "ExternalSecrets");
-		Directory.CreateDirectory(externalDir);
-		File.WriteAllText(Path.Combine(externalDir, "secret.json"), """{"token":"should-never-escape"}""");
-
-		var linkPath = Path.Combine(fixture.DataDirectory, "profiles", "linked-dir");
-		CreateDirectoryLink(linkPath, externalDir);
-
-		try
-		{
-			var files = HostExclusionPolicy.EnumerateSyncableFiles(fixture.DataDirectory);
-			var relativePaths = files.Select(static f => f.RelativePathUnderData).ToArray();
-
-			Assert.That(relativePaths, Is.EquivalentTo(ExpectedSyncablePaths));
-			Assert.That(relativePaths, Has.None.Contains("linked-dir"));
-			Assert.That(relativePaths, Has.None.Contains("secret.json"));
-		}
-		finally
-		{
-			if (Directory.Exists(linkPath))
-			{
-				Directory.Delete(linkPath, recursive: false);
-			}
-		}
-	}
-
 	[TestCase("data/profiles/main.json", false)]
 	[TestCase("./data/profiles/main.json", false)]
 	[TestCase("data/automations/rule.json", false)]
-	[TestCase("data/icons/packs/p1/pack.json", false)]
-	[TestCase("data/profiles/.hidden.json", false)]
-	[TestCase("data/scripts/.env", false)]
+	[TestCase("data/scripts/toggle.json", false)]
+	[TestCase("data/variables/stream_mode.json", false)]
+	[TestCase("data/integration-data/other.plugin/state.json", true)]
+	[TestCase("data/fonts/custom.ttf", true)]
+	[TestCase("data/icons/packs/p1/pack.json", true)]
 	[TestCase("/data/profiles/main.json", true)]
 	[TestCase("../data/profiles/main.json", true)]
 	[TestCase("../profiles/main.json", true)]
@@ -89,10 +36,13 @@ public sealed class HostExclusionPolicyTests
 	[TestCase("../data/profiles/main.json", false)]
 	[TestCase("/data/profiles/main.json", false)]
 	[TestCase("../profiles/main.json", false)]
+	[TestCase("integration-data/app.macro-deck.system/settings.json", false)]
+	[TestCase("profiles/main.json", true)]
+	[TestCase("scripts/toggle.json", true)]
+	[TestCase("automations/morning.json", true)]
+	[TestCase("variables/mode.json", true)]
 	[TestCase("./profiles/.hidden.json", true)]
-	[TestCase("profiles/.hidden.json", true)]
-	[TestCase("scripts/.env", true)]
-	public void Validates_syncable_relative_paths_without_stripping_dots_or_leading_slashes(
+	public void Validates_syncable_relative_paths_excluding_integration_data_and_traversal(
 		string relativePath,
 		bool expectedAllowed)
 	{
@@ -113,11 +63,7 @@ public sealed class HostExclusionPolicyTests
 	[TestCase("data/scripts/run.cmd", true)]
 	[TestCase("data/scripts/.env", true)]
 	[TestCase("data/scripts/.env.local", true)]
-	[TestCase("data/integration-data/settings.ini", true)]
-	[TestCase("data/integration-data/settings.toml", true)]
-	[TestCase("data/scripts/module.psm1", true)]
-	[TestCase("data/integration-data/app.conf", true)]
-	[TestCase("data/integration-data/app.cfg", true)]
+	[TestCase("data/variables/mode.json", true)]
 	[TestCase("data/icons/packs/p1/128.webp", false)]
 	public void Recognizes_text_inspectable_extensions_and_dotenv_files(string path, bool expectedInspectable)
 	{
@@ -130,27 +76,11 @@ public sealed class HostExclusionPolicyTests
 		var profileJson = MacroDeckFixtureBuilder.CreateValidProfileJson("p1", "Main");
 		var pemContent = string.Concat("-----", "BEGIN PRIVATE KEY-----\nTESTDATA\n-----", "END PRIVATE KEY-----");
 
-		Assert.That(HostExclusionPolicy.ContainsSensitiveContent(profileJson), Is.False);
-		Assert.That(HostExclusionPolicy.ContainsSensitiveContent(pemContent), Is.True);
-	}
-
-	private static void CreateDirectoryLink(string linkPath, string targetPath)
-	{
-		try
+		Assert.Multiple(() =>
 		{
-			Directory.CreateSymbolicLink(linkPath, targetPath);
-		}
-		catch (Exception ex) when (OperatingSystem.IsWindows() && (ex is IOException or UnauthorizedAccessException))
-		{
-			using var process = Process.Start(new ProcessStartInfo
-			{
-				FileName = "cmd.exe",
-				Arguments = $"/c mklink /J \"{linkPath}\" \"{targetPath}\"",
-				UseShellExecute = false,
-				CreateNoWindow = true,
-			})!;
-			process.WaitForExit();
-			Assert.That(process.ExitCode, Is.EqualTo(0), "Failed to create NTFS directory junction for test.");
-		}
+			Assert.That(HostExclusionPolicy.ContainsPotentialSecret(profileJson), Is.False);
+			Assert.That(HostExclusionPolicy.ContainsPotentialSecret(pemContent), Is.True);
+			Assert.That(HostExclusionPolicy.ContainsSensitiveContent(pemContent), Is.True);
+		});
 	}
 }

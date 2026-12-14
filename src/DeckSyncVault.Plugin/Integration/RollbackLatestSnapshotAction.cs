@@ -1,6 +1,5 @@
 using DeckSyncVault.Plugin.HostStorage;
 using MacroDeck.Localization;
-using MacroDeck.Plugin.Hosting.Transport;
 using MacroDeck.Sdk;
 using MacroDeck.Sdk.Actions;
 using MacroDeck.Sdk.Notifications;
@@ -9,8 +8,9 @@ using Serilog;
 namespace DeckSyncVault.Plugin.Integration;
 
 /// <summary>
-/// One-click local rollback action restoring Macro Deck's syncable <c>data/</c> directory from the most recent
-/// dated pre-change snapshot (or an optional snapshot ID) while keeping local identity untouched (E05-REQ-02, OKR-2, INV-1, INV-3, INV-4).
+/// One-click live rollback action that first tries Macro Deck's official <c>macrodeck-mcp/1</c> <c>undo</c>
+/// tool (when a recent live batch exists) or restores the newest (or specified) verified pre-change snapshot
+/// live via <c>macrodeck-mcp/1</c> with zero disk writes and zero restart (E05-REQ-02, OKR-2, INV-1, INV-3, INV-4).
 /// </summary>
 public sealed class RollbackLatestSnapshotAction : IActionDefinition
 {
@@ -43,7 +43,7 @@ public sealed class RollbackLatestSnapshotAction : IActionDefinition
 
 	public LocalizedText Description => Strings.Actions.RollbackLatestSnapshot.Description();
 
-	public ActionRiskCategory RiskCategory => ActionRiskCategory.Files;
+	public ActionRiskCategory RiskCategory => ActionRiskCategory.None;
 
 	public IReadOnlyList<ActionParameter> Parameters { get; } =
 	[
@@ -75,20 +75,10 @@ public sealed class RollbackLatestSnapshotAction : IActionDefinition
 
 			try
 			{
-				var directories = snapshotStore.ListSnapshotDirectories();
-				if (directories.Count == 0)
+				string? targetDirectory = null;
+				if (!string.IsNullOrWhiteSpace(requestedId))
 				{
-					return ActionResult.Failed(ActionErrorCodes.NotFound, Strings.Errors.NoLocalSnapshotsAvailable());
-				}
-
-				string? targetDirectory;
-				if (string.IsNullOrWhiteSpace(requestedId))
-				{
-					// ListSnapshotDirectories returns newest-first ordering.
-					targetDirectory = directories[0];
-				}
-				else
-				{
+					var directories = snapshotStore.ListSnapshotDirectories();
 					targetDirectory = directories.FirstOrDefault(dir =>
 						string.Equals(Path.GetFileName(dir), requestedId, StringComparison.OrdinalIgnoreCase));
 					if (targetDirectory is null)
@@ -98,28 +88,44 @@ public sealed class RollbackLatestSnapshotAction : IActionDefinition
 				}
 
 				var result = await hostStateAdapter
-					.RollbackFromSnapshotAsync(targetDirectory, context.CancellationToken)
+					.RollbackLatestOrSnapshotAsync(targetDirectory, context.CancellationToken)
 					.ConfigureAwait(false);
 
 				statusTracker.RecordOperation($"rollback:{result.SnapshotId}");
-				sessionBridge?.ReportRestartRequired("one-click-rollback", result.SnapshotId);
-				await TryShowRestartConfirmationDialogAsync(context.CancellationToken).ConfigureAwait(false);
+
+				if (sessionBridge is not null)
+				{
+					await sessionBridge.NotifyUserAsync(
+						Strings.Actions.RollbackLatestSnapshot.Name(),
+						Strings.Notifications.RollbackCompleted(),
+						NotificationSeverity.Success,
+						context.CancellationToken).ConfigureAwait(false);
+				}
 
 				logger.Information(
-					"One-click rollback restored snapshot {SnapshotId} ({RestoredCount} files restored, {DeletedCount} orphaned removed).",
+					"One-click live rollback completed for {SnapshotId} (officialUndo={UsedUndo}, restored={RestoredCount}, staleDeleted={DeletedCount}).",
 					result.SnapshotId,
-					result.RestoredFileCount,
-					result.DeletedOrphanedFileCount);
+					result.UsedOfficialUndo,
+					result.RestoredItemCount,
+					result.DeletedOrphanedItemCount);
 
-				return ActionResult.Accepted(Strings.Status.RollbackRestartRequired());
+				return ActionResult.Success();
 			}
 			catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
 			{
 				throw;
 			}
-			catch (HostDataNotFoundException)
+			catch (FileNotFoundException)
 			{
-				return ActionResult.Failed(ActionErrorCodes.NotFound, Strings.Errors.HostDataMissing());
+				return ActionResult.Failed(ActionErrorCodes.NotFound, Strings.Errors.NoLocalSnapshotsAvailable());
+			}
+			catch (HostApiNotConfiguredException)
+			{
+				return ActionResult.Failed(ActionErrorCodes.NotConfigured, Strings.Errors.LocalApiNotConfigured());
+			}
+			catch (HostApiUnavailableException)
+			{
+				return ActionResult.Failed(ActionErrorCodes.Unavailable, Strings.Errors.LocalApiUnavailable());
 			}
 			catch (HostVersionMismatchException)
 			{
@@ -134,54 +140,6 @@ public sealed class RollbackLatestSnapshotAction : IActionDefinition
 				StringComparison.Ordinal))
 			{
 				return ActionResult.Failed(ActionErrorCodes.NotConfigured, Strings.Errors.PluginStorageUnavailable());
-			}
-		}
-
-		private async Task TryShowRestartConfirmationDialogAsync(CancellationToken cancellationToken)
-		{
-			var notificationService = sessionBridge?.CurrentContext?.NotificationService;
-			if (notificationService is null)
-			{
-				return;
-			}
-
-			try
-			{
-				await notificationService
-					.ShowAsync(
-						new NotificationOptions
-						{
-							Title = Strings.Notifications.RestartRequired.Title(),
-							Message = Strings.Notifications.RollbackRestartRequired.Message(),
-							Severity = NotificationSeverity.Warning,
-							Popup = NotificationPopup.Dialog,
-							Inbox = true,
-							Dismissible = true,
-							Target = NotificationTarget.AdminUi,
-							Actions =
-							[
-								new NotificationAction
-								{
-									Id = "acknowledge-rollback-restart-required",
-									Label = Strings.Notifications.RestartRequired.Acknowledge(),
-									Style = NotificationActionStyle.Primary,
-								},
-							],
-						},
-						cancellationToken)
-					.ConfigureAwait(false);
-			}
-			catch (NotificationException ex)
-			{
-				logger.Warning(
-					"Rollback restart dialog could not be displayed ({ErrorCode}); falling back to issue and action status (AD-3).",
-					ex.ErrorCode);
-			}
-			catch (HostInvocationException ex)
-			{
-				logger.Warning(
-					"Rollback restart dialog failed over host transport ({ErrorCode}); falling back to issue and action status (AD-3).",
-					ex.Code);
 			}
 		}
 	}

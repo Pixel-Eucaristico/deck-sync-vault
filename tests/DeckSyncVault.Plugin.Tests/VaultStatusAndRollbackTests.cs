@@ -1,11 +1,10 @@
+using System.Text.Json.Nodes;
 using DeckSyncVault.Plugin.Backups;
 using DeckSyncVault.Plugin.HostStorage;
 using DeckSyncVault.Plugin.Integration;
 using DeckSyncVault.Plugin.LanSync;
-using MacroDeck.Plugin.Protocol.Capabilities.Issues;
 using MacroDeck.Plugin.Protocol.Capabilities.Variables;
 using MacroDeck.Plugin.Testing;
-using MacroDeck.Sdk.Notifications;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 
@@ -22,14 +21,11 @@ public sealed class VaultStatusAndRollbackTests
 	[Test]
 	public async Task Exposes_all_ten_secret_free_status_variables_reflecting_live_targets_snapshots_and_conflicts()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithSupported312Migrations();
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		await using var harness = CreateHarness(fixture);
 		await harness.InitializeIntegrationsAsync();
 
-		// Configure all three targets concurrently (GitHub + Google Drive + LAN Peer).
 		harness.Services.GetRequiredService<GitHubBackupCredentials>().Update(new GitHubBackupConfigSnapshot(
 			Guid.NewGuid(), "owner", "private-repo", "main", "snapshots", "win-kvm", SyntheticPat, RecoveryKey));
 		harness.Services.GetRequiredService<GoogleDriveBackupCredentials>().Update(new GoogleDriveBackupConfigSnapshot(
@@ -41,7 +37,7 @@ public sealed class VaultStatusAndRollbackTests
 		var tracker = harness.Services.GetRequiredService<VaultStatusTracker>();
 		tracker.SetOpenConflictCount(2);
 		tracker.RecordBackupCompleted("github", new DateTimeOffset(2026, 12, 12, 22, 50, 0, TimeSpan.Zero));
-		tracker.RecordLanSyncCompleted(142.4, "applied");
+		tracker.RecordLanSyncCompleted(142.4, "applied-live");
 
 		var snapshotOutcome = await harness.Actions.ExecuteAsync("create-pre-change-snapshot");
 		Assert.That(snapshotOutcome.Succeeded, Is.True);
@@ -60,7 +56,6 @@ public sealed class VaultStatusAndRollbackTests
 			readings[def.Id!] = dto;
 
 			var serialized = System.Text.Json.JsonSerializer.Serialize(dto);
-			// INV-4: Zero secrets may ever surface in status variables.
 			Assert.Multiple(() =>
 			{
 				Assert.That(serialized, Does.Not.Contain(SyntheticPat));
@@ -81,63 +76,81 @@ public sealed class VaultStatusAndRollbackTests
 			Assert.That(readings[VaultStatusVariables.SuppressedLoopsId].Value!.Number, Is.EqualTo(0));
 			Assert.That(readings[VaultStatusVariables.LastSyncLatencyMsId].Value!.Number, Is.EqualTo(142));
 			Assert.That(readings[VaultStatusVariables.LastBackupUtcId].Value!.Text, Does.StartWith("2026-12-12T22:50:00"));
-			Assert.That(readings[VaultStatusVariables.LastOperationId].Value!.Text, Is.EqualTo("lan-sync:applied"));
+			Assert.That(readings[VaultStatusVariables.LastOperationId].Value!.Text, Is.EqualTo("lan-sync:applied-live"));
 		});
 	}
 
 	[Test]
-	public async Task One_click_rollback_restores_newest_pre_change_snapshot_preserves_local_identity_and_prompts_restart()
+	public async Task One_click_rollback_uses_official_mcp_undo_when_recent_live_batch_exists()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithSupported312Migrations();
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
+		await using var harness = CreateHarness(fixture);
+		await harness.InitializeIntegrationsAsync();
 
-		var originalScript = await File.ReadAllTextAsync(Path.Combine(fixture.DataDirectory, "scripts", "toggle-mic.json"));
-		var pairingsBefore = await File.ReadAllBytesAsync(Path.Combine(fixture.HostRootDirectory, "companion-app", "pairings.json"));
-		var hostKeyBefore = await File.ReadAllBytesAsync(Path.Combine(fixture.HostRootDirectory, "keys", "host-identity.pem"));
-		var dbBefore = await File.ReadAllBytesAsync(fixture.DatabaseFilePath);
+		var applier = harness.Services.GetRequiredService<LiveMcpDeckApplier>();
+		var applyRes = await applier.ApplyChangeListAsync(
+		[
+			new JsonObject
+			{
+				["op"] = "create",
+				["entity"] = "variable",
+				["data"] = new JsonObject
+				{
+					["name"] = "temporary_flag",
+					["scope"] = "global",
+					["type"] = "string",
+					["value"] = "yes",
+				},
+			},
+		]);
+
+		Assert.That(applyRes.BatchIds, Has.Count.EqualTo(1));
+		Assert.That(fixture.McpServer.GetGlobalVariables().Any(v => v["name"]?.GetValue<string>() == "temporary_flag"), Is.True);
+
+		var rollbackOutcome = await harness.Actions.ExecuteAsync(RollbackLatestSnapshotAction.ActionId);
+		Assert.Multiple(() =>
+		{
+			Assert.That(rollbackOutcome.Succeeded, Is.True);
+			Assert.That(fixture.McpServer.UndoCallBatchIds, Has.Count.EqualTo(1));
+			Assert.That(fixture.McpServer.UndoCallBatchIds[0], Is.EqualTo(applyRes.BatchIds[0]));
+			Assert.That(fixture.McpServer.GetGlobalVariables().Any(v => v["name"]?.GetValue<string>() == "temporary_flag"), Is.False);
+			Assert.That(harness.Services.GetRequiredService<VaultStatusTracker>().LastOperation, Does.StartWith("rollback:"));
+		});
+	}
+
+	[Test]
+	public async Task One_click_rollback_restores_newest_pre_change_snapshot_live_without_restart()
+	{
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		await using var harness = CreateHarness(fixture);
 		await harness.InitializeIntegrationsAsync();
 
-		// Capture a pre-change snapshot before modifying the deck.
 		var snapOutcome = await harness.Actions.ExecuteAsync(
 			"create-pre-change-snapshot",
 			new Dictionary<string, object?> { ["reason"] = "Before risky edit" });
 		Assert.That(snapOutcome.Succeeded, Is.True);
 
-		// Simulate an unwanted edit + extra file.
-		fixture.WriteFileUnderData("scripts/toggle-mic.json", """{"id":"toggle-mic","broken":true}""");
-		fixture.WriteFileUnderData("scripts/unwanted-new-file.json", """{"removeMe":true}""");
+		// Simulate an unwanted edit + extra script directly on the live Macro Deck host.
+		fixture.McpServer.UpsertScript("toggle-mic", "Toggle Mic", description: "BROKEN");
+		fixture.McpServer.UpsertScript("unwanted-new", "Unwanted Script", description: "remove me");
 
-		// Execute one-click rollback with zero parameters (automatically targets newest snapshot).
 		var rollbackOutcome = await harness.Actions.ExecuteAsync(RollbackLatestSnapshotAction.ActionId);
 		Assert.That(rollbackOutcome.Succeeded, Is.True);
 
+		var scriptsAfter = fixture.McpServer.GetScripts();
 		Assert.Multiple(() =>
 		{
-			Assert.That(File.ReadAllText(Path.Combine(fixture.DataDirectory, "scripts", "toggle-mic.json")), Is.EqualTo(originalScript));
-			Assert.That(File.Exists(Path.Combine(fixture.DataDirectory, "scripts", "unwanted-new-file.json")), Is.False);
-			Assert.That(File.ReadAllBytes(Path.Combine(fixture.HostRootDirectory, "companion-app", "pairings.json")), Is.EqualTo(pairingsBefore));
-			Assert.That(File.ReadAllBytes(Path.Combine(fixture.HostRootDirectory, "keys", "host-identity.pem")), Is.EqualTo(hostKeyBefore));
-			Assert.That(File.ReadAllBytes(fixture.DatabaseFilePath), Is.EqualTo(dbBefore));
+			Assert.That(scriptsAfter.Single(s => s["id"]?.GetValue<string>() == "toggle-mic")["description"]?.GetValue<string>(), Is.EqualTo("Mutes or unmutes microphone"));
+			Assert.That(scriptsAfter.Any(s => s["id"]?.GetValue<string>() == "unwanted-new"), Is.False);
+			Assert.That(harness.Services.GetRequiredService<VaultStatusTracker>().LastOperation, Does.StartWith("rollback:"));
 		});
-
-		// AD-3 restart confirmation + status variable updated.
-		var issues = (await harness.Issues.GetIssuesAsync()).DataAs<IssueListResult>()!;
-		Assert.That(issues.Issues.Any(static i => i.Id == PluginIntegration.HostRestartRequiredIssueId), Is.True);
-		Assert.That(harness.Context.NotificationService.Shown.Any(static n => n.Options.Popup == NotificationPopup.Dialog), Is.True);
-
-		var tracker = harness.Services.GetRequiredService<VaultStatusTracker>();
-		Assert.That(tracker.LastOperation, Does.StartWith("rollback:"));
 	}
 
 	[Test]
-	public async Task One_click_rollback_fails_cleanly_when_no_local_snapshots_exist()
+	public async Task One_click_rollback_fails_cleanly_when_no_recent_batch_or_snapshots_exist()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: false)
-			.WithSupported312Migrations();
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		await using var harness = CreateHarness(fixture);
 		await harness.InitializeIntegrationsAsync();
@@ -146,8 +159,9 @@ public sealed class VaultStatusAndRollbackTests
 		Assert.That(outcome.Succeeded, Is.False);
 	}
 
-	private static PluginTestHarness CreateHarness(MacroDeckFixtureBuilder fixture) =>
-		PluginTestHarness.Create(builder =>
+	private static PluginTestHarness CreateHarness(MacroDeckFixtureBuilder fixture)
+	{
+		var harness = PluginTestHarness.Create(builder =>
 		{
 			builder
 				.UseLocalization(Strings.LocalizationCatalog)
@@ -155,8 +169,13 @@ public sealed class VaultStatusAndRollbackTests
 
 			builder.Services.AddDeckSyncVaultHostStorage(opts =>
 			{
-				opts.HostDataDirectoryOverride = fixture.HostRootDirectory;
 				opts.PluginDataDirectoryOverride = fixture.PluginDataDirectory;
 			});
+
+			builder.Services.AddSingleton<IHttpClientFactory>(new RoutingHttpClientFactory(fixture.McpServer));
 		});
+
+		FakeMacroDeckMcpServer.SeedLocalApiConfig(harness);
+		return harness;
+	}
 }

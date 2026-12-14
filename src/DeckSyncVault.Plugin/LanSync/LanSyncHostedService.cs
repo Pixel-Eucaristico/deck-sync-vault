@@ -16,6 +16,8 @@ public sealed class LanSyncHostedService : BackgroundService
 	private readonly LanPeerTlsChannel _channel;
 	private readonly LanSyncCoordinator _coordinator;
 	private readonly LanPeerDiscoveryService _discoveryService;
+	private readonly LanRealtimeSyncWatcher? _realtimeWatcher;
+	private readonly LanSecurityPolicyStore? _securityPolicy;
 	private readonly LanSyncOptions _options;
 	private readonly ILogger _logger;
 
@@ -25,19 +27,23 @@ public sealed class LanSyncHostedService : BackgroundService
 		LanSyncCoordinator coordinator,
 		LanPeerDiscoveryService discoveryService,
 		IOptions<LanSyncOptions> options,
-		ILogger logger)
+		ILogger logger,
+		LanSecurityPolicyStore? securityPolicy = null,
+		LanRealtimeSyncWatcher? realtimeWatcher = null)
 	{
 		_pathResolver = pathResolver ?? throw new ArgumentNullException(nameof(pathResolver));
 		_channel = channel ?? throw new ArgumentNullException(nameof(channel));
 		_coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
 		_discoveryService = discoveryService ?? throw new ArgumentNullException(nameof(discoveryService));
+		_securityPolicy = securityPolicy;
+		_realtimeWatcher = realtimeWatcher;
 		_options = options?.Value ?? throw new ArgumentNullException(nameof(options));
 		_logger = (logger ?? throw new ArgumentNullException(nameof(logger))).ForContext<LanSyncHostedService>();
 	}
 
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
-		if (!_options.AutoStartListener && !_options.EnableDiscovery)
+		if (!_options.AutoStartListener && !_options.EnableDiscovery && !_options.EnableRealtimeAutoSync)
 		{
 			return;
 		}
@@ -65,10 +71,23 @@ public sealed class LanSyncHostedService : BackgroundService
 				}
 			}
 
-			if (_options.EnableDiscovery)
+			if (_options.EnableDiscovery && (_securityPolicy?.DiscoveryEnabled ?? true))
 			{
 				var advertisedTcpPort = _channel.BoundPort > 0 ? _channel.BoundPort : _options.ListenPort;
 				_discoveryService.Start(advertisedTcpPort, stoppingToken);
+			}
+			else if (_options.EnableDiscovery)
+			{
+				_logger.Information("Skipping LAN peer UDP auto-discovery because discovery is disabled in local LAN security policy.");
+			}
+
+			if (_realtimeWatcher is not null)
+			{
+				_coordinator.BeginRemoteApplySuppression = _realtimeWatcher.BeginRemoteApplySuppression;
+				if (_options.EnableRealtimeAutoSync && (_securityPolicy?.RealtimeAutoSyncEnabled ?? true))
+				{
+					_realtimeWatcher.Start(stoppingToken);
+				}
 			}
 
 			await Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken).ConfigureAwait(false);
@@ -82,6 +101,7 @@ public sealed class LanSyncHostedService : BackgroundService
 		}
 		finally
 		{
+			_realtimeWatcher?.Stop();
 			await _discoveryService.StopAsync().ConfigureAwait(false);
 			await _channel.StopListenerAsync().ConfigureAwait(false);
 		}

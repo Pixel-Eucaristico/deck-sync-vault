@@ -1,23 +1,34 @@
 namespace DeckSyncVault.Plugin.HostStorage;
 
 /// <summary>
-/// Thrown when the expected Macro Deck host data directory or required layout folder does not exist.
+/// Thrown when Macro Deck's official local loopback API (<c>macrodeck-mcp/1</c>) has not been configured yet.
 /// </summary>
-public sealed class HostDataNotFoundException : Exception
+public sealed class HostApiNotConfiguredException : Exception
 {
-	public HostDataNotFoundException(string message)
+	public HostApiNotConfiguredException(string message)
+		: base(message)
+	{
+	}
+}
+
+/// <summary>
+/// Thrown when Macro Deck's official local loopback API (<c>macrodeck-mcp/1</c>) is unreachable or rejected authentication.
+/// </summary>
+public sealed class HostApiUnavailableException : Exception
+{
+	public HostApiUnavailableException(string message)
 		: base(message)
 	{
 	}
 
-	public HostDataNotFoundException(string message, Exception innerException)
+	public HostApiUnavailableException(string message, Exception innerException)
 		: base(message, innerException)
 	{
 	}
 }
 
 /// <summary>
-/// Thrown when the Macro Deck host database schema or profile JSON layout is unrecognized (INV-5).
+/// Thrown when the Macro Deck local API reports an unsupported contract version (INV-5).
 /// </summary>
 public sealed class HostVersionMismatchException : Exception
 {
@@ -33,7 +44,7 @@ public sealed class HostVersionMismatchException : Exception
 }
 
 /// <summary>
-/// Thrown when post-write verification detects an excluded path or sensitive secret in a snapshot or log (INV-4).
+/// Thrown when post-capture or post-write verification detects an excluded path or sensitive secret (INV-4).
 /// </summary>
 public sealed class SnapshotLeakDetectedException : Exception
 {
@@ -44,7 +55,7 @@ public sealed class SnapshotLeakDetectedException : Exception
 }
 
 /// <summary>
-/// Thrown when a staged update targets an excluded, non-syncable, or unsafe host path (INV-4).
+/// Thrown when a snapshot item targets an excluded, non-syncable, or unsafe logical path (INV-4).
 /// </summary>
 public sealed class UnsafeHostPathException : Exception
 {
@@ -55,8 +66,7 @@ public sealed class UnsafeHostPathException : Exception
 }
 
 /// <summary>
-/// Thrown when an atomic deck update fails during staging or commit, reporting whether automatic rollback
-/// from the pre-change snapshot succeeded (INV-3).
+/// Thrown when applying a deck update through the official local API fails (INV-3).
 /// </summary>
 public sealed class DeckApplyFailedException : Exception
 {

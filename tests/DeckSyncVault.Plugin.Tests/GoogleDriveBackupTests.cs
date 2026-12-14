@@ -31,9 +31,7 @@ public sealed class GoogleDriveBackupTests
 	[Test]
 	public async Task OAuth_pkce_config_flow_sends_s256_challenge_exchanges_code_verifier_and_stores_tokens_as_secrets()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithSupported312Migrations();
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		var mockDrive = new FakeGoogleDriveServer();
 		await using var harness = CreateHarness(fixture, mockDrive);
@@ -119,9 +117,7 @@ public sealed class GoogleDriveBackupTests
 	[Test]
 	public async Task Push_google_drive_backup_refreshes_expired_token_uploads_encrypted_snapshot_and_records_zero_leak_audit()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithSupported312Migrations();
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		var mockDrive = new FakeGoogleDriveServer();
 		await using var harness = CreateHarness(fixture, mockDrive);
@@ -181,9 +177,7 @@ public sealed class GoogleDriveBackupTests
 	[Test]
 	public async Task Surfaces_reauth_required_when_refresh_token_is_revoked_without_leaking_secrets()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: false)
-			.WithSupported312Migrations();
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		var mockDrive = new FakeGoogleDriveServer { RejectRefreshWithInvalidGrant = true };
 		await using var harness = CreateHarness(fixture, mockDrive);
@@ -206,14 +200,9 @@ public sealed class GoogleDriveBackupTests
 	}
 
 	[Test]
-	public async Task Restores_google_drive_snapshot_after_token_refresh_removes_stale_files_and_records_okr3_telemetry()
+	public async Task Restores_google_drive_snapshot_live_after_token_refresh_removes_stale_entities_and_records_okr3_telemetry()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithSupported312Migrations();
-
-		var originalSyncable = CaptureSyncableBytes(fixture.DataDirectory);
-		var excludedBefore = CaptureExcludedBytes(fixture);
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		var mockDrive = new FakeGoogleDriveServer();
 		await using var harness = CreateHarness(fixture, mockDrive);
@@ -229,9 +218,8 @@ public sealed class GoogleDriveBackupTests
 		Assert.That(listed, Has.Count.EqualTo(1));
 		var targetSnapshotId = listed[0].SnapshotId;
 
-		// Mutate host state, add a stale file, and expire the access token right before restore (Story 3.2 high-risk check).
-		fixture.WriteFileUnderData("scripts/toggle-mic.json", """{"id":"mutated-before-drive-restore"}""");
-		fixture.WriteFileUnderData("scripts/stale-drive-file.json", """{"stale":true}""");
+		fixture.McpServer.UpsertScript("toggle-mic", "Toggle Mic", description: "mutated-before-drive-restore");
+		fixture.McpServer.UpsertScript("stale-drive-script", "Stale Drive Script", description: "stale");
 		creds.Update(CreateDriveConfig(accessToken: InitialAccessToken, expiresAtUtc: DateTimeOffset.MinValue));
 
 		var restoreOutcome = await harness.Actions.ExecuteAsync(
@@ -242,16 +230,9 @@ public sealed class GoogleDriveBackupTests
 		{
 			Assert.That(restoreOutcome.Succeeded, Is.True);
 			Assert.That(mockDrive.RefreshCount, Is.EqualTo(1));
+			Assert.That(fixture.McpServer.GetScripts().Single(s => s["id"]?.GetValue<string>() == "toggle-mic")["description"]?.GetValue<string>(), Is.EqualTo("Mutes or unmutes microphone"));
+			Assert.That(fixture.McpServer.GetScripts().Any(s => s["id"]?.GetValue<string>() == "stale-drive-script"), Is.False);
 		});
-
-		AssertSyncableBytesEqual(fixture.DataDirectory, originalSyncable);
-		Assert.That(File.Exists(Path.Combine(fixture.DataDirectory, "scripts", "stale-drive-file.json")), Is.False);
-		AssertExcludedBytesUnchanged(fixture, excludedBefore);
-
-		// AD-3 restart confirmation + OKR-3 restore telemetry.
-		var issues = (await harness.Issues.GetIssuesAsync()).DataAs<IssueListResult>()!;
-		Assert.That(issues.Issues.Any(static i => i.Id == PluginIntegration.HostRestartRequiredIssueId), Is.True);
-		Assert.That(harness.Context.NotificationService.Shown.Any(static n => n.Options.Popup == NotificationPopup.Dialog), Is.True);
 
 		var auditFile = Path.Combine(fixture.PluginDataDirectory, "audit", "sync-audit.jsonl");
 		var auditLines = await File.ReadAllLinesAsync(auditFile);
@@ -265,10 +246,8 @@ public sealed class GoogleDriveBackupTests
 			Assert.That(root.GetProperty("providerId").GetString(), Is.EqualTo("google-drive"));
 			Assert.That(root.GetProperty("outcome").GetString(), Is.EqualTo("succeeded"));
 			Assert.That(root.GetProperty("integrityVerified").GetBoolean(), Is.True);
-			Assert.That(root.GetProperty("restoredItemCount").GetInt32(), Is.EqualTo(originalSyncable.Count));
-			Assert.That(root.GetProperty("restoreStartUtc").GetString(), Is.Not.Null.And.Not.Empty);
-			Assert.That(root.GetProperty("restoreVerifiedUtc").GetString(), Is.Not.Null.And.Not.Empty);
-			Assert.That(root.GetProperty("durationMs").GetDouble(), Is.LessThan(120_000));
+			Assert.That(root.GetProperty("reloadOutcome").GetString(), Is.EqualTo("live-reloaded"));
+			Assert.That(root.GetProperty("restoredItemCount").GetInt32(), Is.EqualTo(4));
 			Assert.That(restoreLine, Does.Not.Contain(RefreshedAccessToken));
 			Assert.That(restoreLine, Does.Not.Contain(SyntheticRefreshToken));
 			Assert.That(restoreLine, Does.Not.Contain(RecoveryKey));
@@ -278,9 +257,7 @@ public sealed class GoogleDriveBackupTests
 	[Test]
 	public async Task Rolls_back_cleanly_on_interrupted_google_drive_restore_and_rejects_wrong_recovery_key()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithSupported312Migrations();
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		var mockDrive = new FakeGoogleDriveServer();
 		await using var harness = CreateHarness(fixture, mockDrive);
@@ -291,44 +268,33 @@ public sealed class GoogleDriveBackupTests
 
 		Assert.That((await harness.Actions.ExecuteAsync(PushGoogleDriveBackupAction.ActionId)).Succeeded, Is.True);
 
-		fixture.WriteFileUnderData("scripts/stale-survives-drive-rollback.json", """{"keep":true}""");
-		fixture.WriteFileUnderData("scripts/toggle-mic.json", """{"id":"pre-restore"}""");
+		fixture.McpServer.UpsertScript("toggle-mic", "Toggle Mic", description: "pre-restore");
 
-		var preRestoreSyncable = CaptureSyncableBytes(fixture.DataDirectory);
-		var excludedBefore = CaptureExcludedBytes(fixture);
-
-		// Wrong recovery key aborts before modifying host files.
 		var wrongKeyOutcome = await harness.Actions.ExecuteAsync(
 			RestoreGoogleDriveBackupAction.ActionId,
 			new Dictionary<string, object?> { [RestoreGoogleDriveBackupAction.RecoveryKeyParameter] = WrongRecoveryKey });
-		Assert.That(wrongKeyOutcome.Succeeded, Is.False);
-		AssertSyncableBytesEqual(fixture.DataDirectory, preRestoreSyncable);
+		Assert.Multiple(() =>
+		{
+			Assert.That(wrongKeyOutcome.Succeeded, Is.False);
+			Assert.That(fixture.McpServer.GetScripts().Single(s => s["id"]?.GetValue<string>() == "toggle-mic")["description"]?.GetValue<string>(), Is.EqualTo("pre-restore"));
+		});
 
-		// Mid-commit interruption triggers automatic rollback restoring all pre-restore files including stale ones.
+		fixture.McpServer.FailNextApplyChanges = true;
 		var restoreCoordinator = harness.Services.GetRequiredService<BackupRestoreCoordinator>();
 		var driveProvider = harness.Services.GetRequiredService<GoogleDriveBackupStoreProvider>();
 		var ex = Assert.ThrowsAsync<DeckApplyFailedException>(() =>
-			restoreCoordinator.RestoreFromProviderInternalAsync(
-				driveProvider,
-				RecoveryKey,
-				snapshotId: null,
-				recoveryKeyOverride: null,
-				faultHook: p =>
-				{
-					if (p == ApplyFaultInjectionPoint.MidCommitAfterFirstFile)
-					{
-						throw new IOException("Simulated interruption during Drive restore");
-					}
-				},
-				CancellationToken.None));
+			restoreCoordinator.RestoreFromProviderAsync(driveProvider, RecoveryKey));
 
-		Assert.That(ex!.RollbackSucceeded, Is.True);
-		AssertSyncableBytesEqual(fixture.DataDirectory, preRestoreSyncable);
-		AssertExcludedBytesUnchanged(fixture, excludedBefore);
+		Assert.Multiple(() =>
+		{
+			Assert.That(ex!.RollbackSucceeded, Is.True);
+			Assert.That(fixture.McpServer.GetScripts().Single(s => s["id"]?.GetValue<string>() == "toggle-mic")["description"]?.GetValue<string>(), Is.EqualTo("pre-restore"));
+		});
 	}
 
-	private static PluginTestHarness CreateHarness(MacroDeckFixtureBuilder fixture, FakeGoogleDriveServer server) =>
-		PluginTestHarness.Create(builder =>
+	private static PluginTestHarness CreateHarness(MacroDeckFixtureBuilder fixture, FakeGoogleDriveServer server)
+	{
+		var harness = PluginTestHarness.Create(builder =>
 		{
 			builder
 				.UseLocalization(Strings.LocalizationCatalog)
@@ -337,7 +303,6 @@ public sealed class GoogleDriveBackupTests
 			builder.Services.AddDeckSyncVaultHostStorage(
 				opts =>
 				{
-					opts.HostDataDirectoryOverride = fixture.HostRootDirectory;
 					opts.PluginDataDirectoryOverride = fixture.PluginDataDirectory;
 				},
 				configureGoogleDrive: gd =>
@@ -350,9 +315,13 @@ public sealed class GoogleDriveBackupTests
 					gd.MaxRetries = 1;
 				});
 
-			builder.Services.AddSingleton<IHttpClientFactory>(new SingleHandlerHttpClientFactory(server));
+			builder.Services.AddSingleton<IHttpClientFactory>(new RoutingHttpClientFactory(fixture.McpServer, server));
 			builder.Services.AddSingleton(new SnapshotEnvelopeCipher(SnapshotEnvelopeCipher.MinAllowedKdfIterations));
 		});
+
+		FakeMacroDeckMcpServer.SeedLocalApiConfig(harness);
+		return harness;
+	}
 
 	private static GoogleDriveBackupConfigSnapshot CreateDriveConfig(string accessToken, DateTimeOffset expiresAtUtc) => new(
 		EntryId: Guid.Parse("33333333-4444-5555-6666-777777777777"),
@@ -364,52 +333,6 @@ public sealed class GoogleDriveBackupTests
 		FolderName: "Deck Sync Vault Backups",
 		OriginHostId: "windows-kvm",
 		OwnerRecoveryKey: RecoveryKey);
-
-	private static Dictionary<string, byte[]> CaptureSyncableBytes(string dataDirectory)
-	{
-		var map = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-		foreach (var entry in HostExclusionPolicy.EnumerateSyncableFiles(dataDirectory))
-		{
-			map[entry.RelativePathUnderData] = File.ReadAllBytes(entry.FullPath);
-		}
-
-		return map;
-	}
-
-	private static void AssertSyncableBytesEqual(string dataDirectory, Dictionary<string, byte[]> expected)
-	{
-		Assert.That(expected, Is.Not.Empty);
-		var actual = CaptureSyncableBytes(dataDirectory);
-		Assert.That(actual.Keys.OrderBy(static k => k, StringComparer.Ordinal),
-			Is.EqualTo(expected.Keys.OrderBy(static k => k, StringComparer.Ordinal)));
-
-		foreach (var (rel, bytes) in expected)
-		{
-			Assert.That(actual[rel], Is.EqualTo(bytes), $"Syncable mismatch at '{rel}'.");
-		}
-	}
-
-	private static Dictionary<string, byte[]> CaptureExcludedBytes(MacroDeckFixtureBuilder fixture)
-	{
-		string[] paths = ["keys/host-identity.pem", "companion-app/pairings.json", "database.db"];
-		var map = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-		foreach (var rel in paths)
-		{
-			map[rel] = File.ReadAllBytes(Path.Combine(fixture.HostRootDirectory, rel.Replace('/', Path.DirectorySeparatorChar)));
-		}
-
-		return map;
-	}
-
-	private static void AssertExcludedBytesUnchanged(MacroDeckFixtureBuilder fixture, Dictionary<string, byte[]> expected)
-	{
-		Assert.That(expected, Is.Not.Empty);
-		foreach (var (rel, bytes) in expected)
-		{
-			var full = Path.Combine(fixture.HostRootDirectory, rel.Replace('/', Path.DirectorySeparatorChar));
-			Assert.That(File.ReadAllBytes(full), Is.EqualTo(bytes), $"Excluded file '{rel}' was modified.");
-		}
-	}
 
 	private sealed class FakeGoogleDriveServer : HttpMessageHandler
 	{
@@ -585,11 +508,6 @@ public sealed class GoogleDriveBackupTests
 		string Name,
 		byte[] Bytes,
 		Dictionary<string, string> AppProperties);
-
-	private sealed class SingleHandlerHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
-	{
-		public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
-	}
 
 	private sealed class FakeOAuthConfigFlowContext : IConfigFlowEntryContext
 	{

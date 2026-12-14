@@ -2,7 +2,6 @@ using DeckSyncVault.Plugin.Backups;
 using DeckSyncVault.Plugin.HostStorage;
 using DeckSyncVault.Plugin.Snapshots;
 using MacroDeck.Localization;
-using MacroDeck.Plugin.Hosting.Transport;
 using MacroDeck.Sdk;
 using MacroDeck.Sdk.Actions;
 using MacroDeck.Sdk.Notifications;
@@ -12,8 +11,8 @@ namespace DeckSyncVault.Plugin.Integration;
 
 /// <summary>
 /// Downloads, decrypts, verifies SHA-256 digests, captures a pre-restore snapshot (INV-1),
-/// atomically restores a chosen encrypted Google Drive snapshot (INV-3, INV-4, INV-5, INV-7),
-/// records OKR-3 timing telemetry, and requests owner restart confirmation (AD-3).
+/// and restores a chosen encrypted Google Drive snapshot live via <c>macrodeck-mcp/1</c> with zero restart
+/// (INV-3, INV-4, INV-5, INV-7, OKR-3).
 /// </summary>
 public sealed class RestoreGoogleDriveBackupAction : IActionDefinition
 {
@@ -47,7 +46,7 @@ public sealed class RestoreGoogleDriveBackupAction : IActionDefinition
 
 	public LocalizedText Description => Strings.Actions.RestoreGoogleDriveBackup.Description();
 
-	public ActionRiskCategory RiskCategory => ActionRiskCategory.Files;
+	public ActionRiskCategory RiskCategory => ActionRiskCategory.Network;
 
 	public IReadOnlyList<ActionParameter> Parameters { get; } =
 	[
@@ -100,36 +99,39 @@ public sealed class RestoreGoogleDriveBackupAction : IActionDefinition
 				if (!auditPersisted)
 				{
 					sessionBridge?.ReportAuditLogFailure();
-				}
-				else
-				{
-					sessionBridge?.ClearAuditLogFailure();
-				}
-
-				var applyId = outcome.ApplyResult?.ApplyId ?? "no-op";
-				var preRestoreSnapshotId = outcome.ApplyResult?.SnapshotId ?? outcome.Descriptor.SnapshotId;
-				sessionBridge?.ReportRestartRequired(applyId, preRestoreSnapshotId);
-				await TryShowRestartConfirmationDialogAsync(context.CancellationToken).ConfigureAwait(false);
-
-				if (!auditPersisted)
-				{
 					return ActionResult.Failed(ActionErrorCodes.ProviderError, Strings.Errors.AuditWriteFailed());
 				}
 
-				return ActionResult.Accepted(Strings.Status.RestoreRestartRequired());
+				sessionBridge?.ClearAuditLogFailure();
+
+				if (sessionBridge is not null)
+				{
+					await sessionBridge.NotifyUserAsync(
+						Strings.Actions.RestoreGoogleDriveBackup.Name(),
+						Strings.Notifications.RestoreCompleted(),
+						NotificationSeverity.Success,
+						context.CancellationToken).ConfigureAwait(false);
+				}
+
+				return ActionResult.Success();
 			}
 			catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
 			{
 				throw;
 			}
-			catch (HostDataNotFoundException ex)
+			catch (HostApiNotConfiguredException ex)
 			{
-				logger.Warning("Google Drive restore aborted because host data was missing: {Message}", ex.Message);
-				return ActionResult.Failed(ActionErrorCodes.NotFound, Strings.Errors.HostDataMissing());
+				logger.Warning("Google Drive restore aborted because local Macro Deck API is not configured: {Message}", ex.Message);
+				return ActionResult.Failed(ActionErrorCodes.NotConfigured, Strings.Errors.LocalApiNotConfigured());
+			}
+			catch (HostApiUnavailableException ex)
+			{
+				logger.Warning("Google Drive restore aborted because local Macro Deck API is unavailable: {Message}", ex.Message);
+				return ActionResult.Failed(ActionErrorCodes.Unavailable, Strings.Errors.LocalApiUnavailable());
 			}
 			catch (HostVersionMismatchException ex)
 			{
-				logger.Error("Google Drive restore aborted due to host version mismatch: {Message}", ex.Message);
+				logger.Error("Google Drive restore aborted due to host contract mismatch: {Message}", ex.Message);
 				return ActionResult.Failed(ActionErrorCodes.Unavailable, Strings.Errors.HostVersionMismatch());
 			}
 			catch (SnapshotDecryptionException)
@@ -162,7 +164,6 @@ public sealed class RestoreGoogleDriveBackupAction : IActionDefinition
 					"Google Drive restore apply {ApplyId} failed and rollback from snapshot {SnapshotId} also failed.",
 					ex.ApplyId,
 					ex.SnapshotId);
-				sessionBridge?.ReportRollbackFailure(ex.ApplyId, ex.SnapshotId);
 				return ActionResult.Failed(ActionErrorCodes.ProviderError, Strings.Errors.ApplyRollbackFailed());
 			}
 			catch (BackupStoreException ex)
@@ -176,54 +177,6 @@ public sealed class RestoreGoogleDriveBackupAction : IActionDefinition
 					"rate-limited" => ActionResult.Failed(ActionErrorCodes.Unavailable, Strings.Errors.GoogleDriveRateLimited()),
 					_ => ActionResult.Failed(ActionErrorCodes.ProviderError, Strings.Errors.GoogleDriveRestoreFailed()),
 				};
-			}
-		}
-
-		private async Task TryShowRestartConfirmationDialogAsync(CancellationToken cancellationToken)
-		{
-			var notificationService = sessionBridge?.CurrentContext?.NotificationService;
-			if (notificationService is null)
-			{
-				return;
-			}
-
-			try
-			{
-				await notificationService
-					.ShowAsync(
-						new NotificationOptions
-						{
-							Title = Strings.Notifications.RestartRequired.Title(),
-							Message = Strings.Notifications.RestoreRestartRequired.Message(),
-							Severity = NotificationSeverity.Warning,
-							Popup = NotificationPopup.Dialog,
-							Inbox = true,
-							Dismissible = true,
-							Target = NotificationTarget.AdminUi,
-							Actions =
-							[
-								new NotificationAction
-								{
-									Id = "acknowledge-drive-restore-restart-required",
-									Label = Strings.Notifications.RestartRequired.Acknowledge(),
-									Style = NotificationActionStyle.Primary,
-								},
-							],
-						},
-						cancellationToken)
-					.ConfigureAwait(false);
-			}
-			catch (NotificationException ex)
-			{
-				logger.Warning(
-					"Google Drive restore restart dialog could not be displayed ({ErrorCode}); falling back to issue and action status (AD-3).",
-					ex.ErrorCode);
-			}
-			catch (HostInvocationException ex)
-			{
-				logger.Warning(
-					"Google Drive restore restart dialog failed over host transport ({ErrorCode}); falling back to issue and action status (AD-3).",
-					ex.Code);
 			}
 		}
 	}

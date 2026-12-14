@@ -3,8 +3,8 @@
   "manifestVersion": 1,
   "id": "com.willianquintino.deck-sync-vault",
   "name": "Deck Sync Vault",
-  "version": "1.0.0",
-  "description": "Safely snapshot, encrypt, back up (GitHub / Google Drive), and synchronize Macro Deck 3 deck state over LAN mTLS without leaking local keys or secrets.",
+  "version": "1.0.1",
+  "description": "Back up (encrypted GitHub / Google Drive) and live-sync Macro Deck 3 decks over LAN mTLS via the official local API with zero disk access.",
   "icon": "Assets/icon.svg",
   "permissions": [
     "host:config",
@@ -12,8 +12,7 @@
     "host:deck",
     "host:widgets",
     "host:notifications",
-    "net:outbound",
-    "fs:user-files"
+    "net:outbound"
   ],
   "entrypoints": {
     "win-x64": {

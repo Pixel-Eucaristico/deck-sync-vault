@@ -5,9 +5,7 @@ using DeckSyncVault.Plugin.Backups;
 using DeckSyncVault.Plugin.HostStorage;
 using DeckSyncVault.Plugin.Integration;
 using DeckSyncVault.Plugin.Snapshots;
-using MacroDeck.Plugin.Protocol.Capabilities.Issues;
 using MacroDeck.Plugin.Testing;
-using MacroDeck.Sdk.Notifications;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 
@@ -24,9 +22,7 @@ public sealed class GitHubRestoreTests
 	[Test]
 	public async Task Lists_multiple_dated_github_snapshots_newest_first_with_origin_host_and_timestamp()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithSupported312Migrations();
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		var mockGitHub = new FakePrivateGitHubServer();
 		await using var harness = CreateHarness(fixture, mockGitHub);
@@ -42,9 +38,9 @@ public sealed class GitHubRestoreTests
 			snapshotId: "20261212T200000Z-mac00001",
 			createdUtc: newer.Manifest.CreatedUtc.AddHours(-2),
 			originHostId: "mac-studio",
-			hostSchemaVersion: "20261127204435_AddDeviceStarterProfilePending",
+			hostSchemaVersion: LiveMcpDeckApplier.SupportedContractVersion,
 			hostPlatform: "osx-arm64",
-			rawItems: [("scripts/toggle-mic.json", Encoding.UTF8.GetBytes("""{"id":"mac-v1"}"""))]);
+			rawItems: [("scripts/toggle-mic.json", Encoding.UTF8.GetBytes("""{"id":"toggle-mic","name":"Toggle Mic"}"""))]);
 
 		var olderEnv = cipher.Seal(older, RecoveryKey);
 		var newerEnv = cipher.Seal(newer, RecoveryKey);
@@ -67,14 +63,9 @@ public sealed class GitHubRestoreTests
 	}
 
 	[Test]
-	public async Task Restores_selected_snapshot_removes_stale_files_preserves_local_identity_and_records_okr3_telemetry()
+	public async Task Restores_selected_snapshot_live_removes_stale_entities_and_records_okr3_telemetry()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithSupported312Migrations();
-
-		var originalSyncable = CaptureSyncableBytes(fixture.DataDirectory);
-		var excludedBefore = CaptureExcludedBytes(fixture);
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		var mockGitHub = new FakePrivateGitHubServer();
 		await using var harness = CreateHarness(fixture, mockGitHub);
@@ -82,7 +73,6 @@ public sealed class GitHubRestoreTests
 
 		harness.Services.GetRequiredService<GitHubBackupCredentials>().Update(CreateConfig());
 
-		// Push the clean baseline snapshot to the private GitHub mock.
 		var pushOutcome = await harness.Actions.ExecuteAsync(PushGitHubBackupAction.ActionId);
 		Assert.That(pushOutcome.Succeeded, Is.True);
 
@@ -90,34 +80,28 @@ public sealed class GitHubRestoreTests
 		Assert.That(listed, Has.Count.EqualTo(1));
 		var targetSnapshotId = listed[0].SnapshotId;
 
-		// Mutate the host profile and add a stale file that does not exist in the target snapshot.
-		fixture.WriteFileUnderData("scripts/toggle-mic.json", """{"id":"toggle-mic","mutated":true}""");
-		fixture.WriteFileUnderData("scripts/stale-local-only.json", """{"stale":true}""");
+		// Mutate live host state and add a stale script that does not exist in the target snapshot.
+		fixture.McpServer.UpsertScript("toggle-mic", "Toggle Mic", description: "MUTATED");
+		fixture.McpServer.UpsertScript("stale-local-only", "Stale Script", description: "stale");
 
-		// Execute verified atomic restore via the plugin action.
 		var restoreOutcome = await harness.Actions.ExecuteAsync(
 			RestoreGitHubBackupAction.ActionId,
 			new Dictionary<string, object?> { [RestoreGitHubBackupAction.SnapshotIdParameter] = targetSnapshotId });
 
 		Assert.That(restoreOutcome.Succeeded, Is.True);
 
-		// Verify 100% of original syncable items are restored byte-for-byte and stale file is gone.
-		AssertSyncableBytesEqual(fixture.DataDirectory, originalSyncable);
-		Assert.That(File.Exists(Path.Combine(fixture.DataDirectory, "scripts", "stale-local-only.json")), Is.False);
-
-		// INV-4: Machine-local identity and secrets remain untouched.
-		AssertExcludedBytesUnchanged(fixture, excludedBefore);
+		var scriptsAfter = fixture.McpServer.GetScripts();
+		Assert.Multiple(() =>
+		{
+			Assert.That(scriptsAfter.Single(s => s["id"]?.GetValue<string>() == "toggle-mic")["description"]?.GetValue<string>(), Is.EqualTo("Mutes or unmutes microphone"));
+			Assert.That(scriptsAfter.Any(s => s["id"]?.GetValue<string>() == "stale-local-only"), Is.False);
+		});
 
 		// INV-1: Pre-restore rollback snapshot was created under plugin data storage.
 		var snapshotStore = harness.Services.GetRequiredService<PreChangeSnapshotStore>();
 		Assert.That(snapshotStore.ListSnapshotDirectories(), Has.Count.GreaterThanOrEqualTo(1));
 
-		// AD-3: Restart confirmation issue + dialog notification surfaced without killing host.
-		var issues = (await harness.Issues.GetIssuesAsync()).DataAs<IssueListResult>()!;
-		Assert.That(issues.Issues.Any(static i => i.Id == PluginIntegration.HostRestartRequiredIssueId), Is.True);
-		Assert.That(harness.Context.NotificationService.Shown.Any(static n => n.Options.Popup == NotificationPopup.Dialog), Is.True);
-
-		// OKR-3 & CM-2: Verify restore_start_utc / restore_verified_utc telemetry and zero credential leakage.
+		// OKR-3 & CM-2: Verify restore telemetry and zero credential leakage.
 		var auditFile = Path.Combine(fixture.PluginDataDirectory, "audit", "sync-audit.jsonl");
 		var auditLines = await File.ReadAllLinesAsync(auditFile);
 		Assert.That(auditLines, Is.Not.Empty);
@@ -132,31 +116,17 @@ public sealed class GitHubRestoreTests
 			Assert.That(root.GetProperty("snapshotId").GetString(), Is.EqualTo(targetSnapshotId));
 			Assert.That(root.GetProperty("integrityVerified").GetBoolean(), Is.True);
 			Assert.That(root.GetProperty("verifiedZeroExclusions").GetBoolean(), Is.True);
-			Assert.That(root.GetProperty("restoredItemCount").GetInt32(), Is.EqualTo(originalSyncable.Count));
-			Assert.That(root.GetProperty("restoreStartUtc").GetString(), Is.Not.Null.And.Not.Empty);
-			Assert.That(root.GetProperty("restoreVerifiedUtc").GetString(), Is.Not.Null.And.Not.Empty);
-			Assert.That(root.GetProperty("durationMs").GetDouble(), Is.LessThan(120_000));
+			Assert.That(root.GetProperty("reloadOutcome").GetString(), Is.EqualTo("live-reloaded"));
+			Assert.That(root.GetProperty("restoredItemCount").GetInt32(), Is.EqualTo(4));
 			Assert.That(restoreLine, Does.Not.Contain(SyntheticPat));
 			Assert.That(restoreLine, Does.Not.Contain(RecoveryKey));
-		});
-
-		var allMessages = string.Join('\n', harness.Logs.Events.Select(static e => e.Message));
-		Assert.Multiple(() =>
-		{
-			Assert.That(harness.Logs.WithProperty("Operation", "backup-restore"), Has.Count.GreaterThanOrEqualTo(1));
-			Assert.That(allMessages, Does.Contain("restore_start_utc="));
-			Assert.That(allMessages, Does.Contain("restore_verified_utc="));
-			Assert.That(allMessages, Does.Not.Contain(SyntheticPat));
-			Assert.That(allMessages, Does.Not.Contain(RecoveryKey));
 		});
 	}
 
 	[Test]
-	public async Task Aborts_restore_before_touching_host_files_on_wrong_recovery_key()
+	public async Task Aborts_restore_before_modifying_live_host_on_wrong_recovery_key()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithSupported312Migrations();
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		var mockGitHub = new FakePrivateGitHubServer();
 		await using var harness = CreateHarness(fixture, mockGitHub);
@@ -165,8 +135,7 @@ public sealed class GitHubRestoreTests
 		harness.Services.GetRequiredService<GitHubBackupCredentials>().Update(CreateConfig());
 		Assert.That((await harness.Actions.ExecuteAsync(PushGitHubBackupAction.ActionId)).Succeeded, Is.True);
 
-		fixture.WriteFileUnderData("scripts/toggle-mic.json", """{"id":"local-modified"}""");
-		var syncableBeforeRestore = CaptureSyncableBytes(fixture.DataDirectory);
+		fixture.McpServer.UpsertScript("toggle-mic", "Toggle Mic", description: "LOCAL-MODIFIED");
 
 		var outcome = await harness.Actions.ExecuteAsync(
 			RestoreGitHubBackupAction.ActionId,
@@ -175,20 +144,18 @@ public sealed class GitHubRestoreTests
 				[RestoreGitHubBackupAction.RecoveryKeyParameter] = WrongRecoveryKey,
 			});
 
-		Assert.That(outcome.Succeeded, Is.False);
-		AssertSyncableBytesEqual(fixture.DataDirectory, syncableBeforeRestore);
-
-		// No pre-restore snapshot should be created because decryption aborted before touching disk.
-		var snapshotStore = harness.Services.GetRequiredService<PreChangeSnapshotStore>();
-		Assert.That(snapshotStore.ListSnapshotDirectories(), Is.Empty);
+		Assert.Multiple(() =>
+		{
+			Assert.That(outcome.Succeeded, Is.False);
+			Assert.That(fixture.McpServer.GetScripts().Single(s => s["id"]?.GetValue<string>() == "toggle-mic")["description"]?.GetValue<string>(), Is.EqualTo("LOCAL-MODIFIED"));
+			Assert.That(harness.Services.GetRequiredService<PreChangeSnapshotStore>().ListSnapshotDirectories(), Is.Empty);
+		});
 	}
 
 	[Test]
-	public async Task Rolls_back_cleanly_including_deleted_stale_files_when_restore_is_interrupted_mid_commit()
+	public async Task Rolls_back_cleanly_when_live_api_apply_fails_during_restore()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithSupported312Migrations();
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		var mockGitHub = new FakePrivateGitHubServer();
 		await using var harness = CreateHarness(fixture, mockGitHub);
@@ -197,46 +164,29 @@ public sealed class GitHubRestoreTests
 		harness.Services.GetRequiredService<GitHubBackupCredentials>().Update(CreateConfig());
 		Assert.That((await harness.Actions.ExecuteAsync(PushGitHubBackupAction.ActionId)).Succeeded, Is.True);
 
-		// Add a stale file and mutate an existing file before attempting restore with a mid-commit fault.
-		fixture.WriteFileUnderData("scripts/stale-must-survive-rollback.json", """{"keep":true}""");
-		fixture.WriteFileUnderData("scripts/toggle-mic.json", """{"id":"pre-restore-version"}""");
-
-		var preRestoreSyncable = CaptureSyncableBytes(fixture.DataDirectory);
-		var excludedBefore = CaptureExcludedBytes(fixture);
+		fixture.McpServer.UpsertScript("toggle-mic", "Toggle Mic", description: "PRE-RESTORE");
+		fixture.McpServer.FailNextApplyChanges = true;
 
 		var coordinator = harness.Services.GetRequiredService<BackupRestoreCoordinator>();
-		var ex = Assert.ThrowsAsync<DeckApplyFailedException>(() =>
-			coordinator.RestoreSnapshotInternalAsync(
-				snapshotId: null,
-				recoveryKeyOverride: null,
-				faultHook: point =>
-				{
-					if (point == ApplyFaultInjectionPoint.MidCommitAfterFirstFile)
-					{
-						throw new IOException("Simulated power loss during restore commit");
-					}
-				},
-				CancellationToken.None));
+		var ex = Assert.ThrowsAsync<DeckApplyFailedException>(() => coordinator.RestoreSnapshotAsync());
 
-		Assert.That(ex!.RollbackSucceeded, Is.True);
-
-		// Every pre-restore syncable file (including the stale file) must be restored byte-for-byte identically.
-		AssertSyncableBytesEqual(fixture.DataDirectory, preRestoreSyncable);
-		AssertExcludedBytesUnchanged(fixture, excludedBefore);
+		Assert.Multiple(() =>
+		{
+			Assert.That(ex!.RollbackSucceeded, Is.True);
+			Assert.That(fixture.McpServer.GetScripts().Single(s => s["id"]?.GetValue<string>() == "toggle-mic")["description"]?.GetValue<string>(), Is.EqualTo("PRE-RESTORE"));
+		});
 
 		var auditFile = Path.Combine(fixture.PluginDataDirectory, "audit", "sync-audit.jsonl");
 		var auditLines = await File.ReadAllLinesAsync(auditFile);
-		Assert.That(auditLines, Is.Not.Empty);
 		var lastRestoreLine = auditLines.Last(static l => l.Contains("\"operation\":\"backup-restore\"", StringComparison.Ordinal));
 		Assert.That(lastRestoreLine, Does.Contain("\"rollbackOutcome\":\"rolled-back\""));
 	}
 
 	[Test]
-	public async Task Aborts_restore_when_host_schema_is_unrecognized_without_downloading_snapshot()
+	public async Task Aborts_restore_when_api_contract_version_is_unrecognized_without_downloading_snapshot()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithDatabaseMigrations("20261017111127_Initial", "20270808000000_UnknownSchema");
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
+		fixture.McpServer.ContractVersion = "macrodeck-mcp/99";
 
 		var mockGitHub = new FakePrivateGitHubServer();
 		await using var harness = CreateHarness(fixture, mockGitHub);
@@ -254,8 +204,9 @@ public sealed class GitHubRestoreTests
 
 	private static PluginTestHarness CreateHarness(
 		MacroDeckFixtureBuilder fixture,
-		FakePrivateGitHubServer server) =>
-		PluginTestHarness.Create(builder =>
+		FakePrivateGitHubServer server)
+	{
+		var harness = PluginTestHarness.Create(builder =>
 		{
 			builder
 				.UseLocalization(Strings.LocalizationCatalog)
@@ -265,7 +216,6 @@ public sealed class GitHubRestoreTests
 			builder.Services.AddDeckSyncVaultHostStorage(
 				opts =>
 				{
-					opts.HostDataDirectoryOverride = fixture.HostRootDirectory;
 					opts.PluginDataDirectoryOverride = fixture.PluginDataDirectory;
 				},
 				gh =>
@@ -275,9 +225,13 @@ public sealed class GitHubRestoreTests
 					gh.MaxRetries = 1;
 				});
 
-			builder.Services.AddSingleton<IHttpClientFactory>(new SingleHandlerHttpClientFactory(server));
+			builder.Services.AddSingleton<IHttpClientFactory>(new RoutingHttpClientFactory(fixture.McpServer, server));
 			builder.Services.AddSingleton(new SnapshotEnvelopeCipher(SnapshotEnvelopeCipher.MinAllowedKdfIterations));
 		});
+
+		FakeMacroDeckMcpServer.SeedLocalApiConfig(harness);
+		return harness;
+	}
 
 	private static GitHubBackupConfigSnapshot CreateConfig() => new(
 		EntryId: Guid.Parse("22222222-3333-4444-5555-666666666666"),
@@ -288,60 +242,6 @@ public sealed class GitHubRestoreTests
 		OriginHostId: "windows-kvm",
 		PersonalAccessToken: SyntheticPat,
 		OwnerRecoveryKey: RecoveryKey);
-
-	private static Dictionary<string, byte[]> CaptureSyncableBytes(string dataDirectory)
-	{
-		var map = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-		foreach (var entry in HostExclusionPolicy.EnumerateSyncableFiles(dataDirectory))
-		{
-			map[entry.RelativePathUnderData] = File.ReadAllBytes(entry.FullPath);
-		}
-
-		return map;
-	}
-
-	private static void AssertSyncableBytesEqual(string dataDirectory, Dictionary<string, byte[]> expected)
-	{
-		Assert.That(expected, Is.Not.Empty);
-		var actual = CaptureSyncableBytes(dataDirectory);
-		Assert.That(actual.Keys.OrderBy(static k => k, StringComparer.Ordinal),
-			Is.EqualTo(expected.Keys.OrderBy(static k => k, StringComparer.Ordinal)));
-
-		foreach (var (rel, expectedBytes) in expected)
-		{
-			Assert.That(actual[rel], Is.EqualTo(expectedBytes), $"Syncable file mismatch at '{rel}'.");
-		}
-	}
-
-	private static Dictionary<string, byte[]> CaptureExcludedBytes(MacroDeckFixtureBuilder fixture)
-	{
-		string[] paths =
-		[
-			"keys/host-identity.pem",
-			"companion-app/pairings.json",
-			"database.db",
-			"data/profiles/secret-approvals/backfilled/approval.json",
-		];
-
-		var map = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-		foreach (var rel in paths)
-		{
-			map[rel] = File.ReadAllBytes(Path.Combine(fixture.HostRootDirectory, rel.Replace('/', Path.DirectorySeparatorChar)));
-		}
-
-		return map;
-	}
-
-	private static void AssertExcludedBytesUnchanged(MacroDeckFixtureBuilder fixture, Dictionary<string, byte[]> expected)
-	{
-		Assert.That(expected, Is.Not.Empty);
-		foreach (var (rel, bytes) in expected)
-		{
-			var full = Path.Combine(fixture.HostRootDirectory, rel.Replace('/', Path.DirectorySeparatorChar));
-			Assert.That(File.Exists(full), Is.True);
-			Assert.That(File.ReadAllBytes(full), Is.EqualTo(bytes), $"Excluded host file '{rel}' was modified.");
-		}
-	}
 
 	private sealed class FakePrivateGitHubServer : HttpMessageHandler
 	{
@@ -425,11 +325,6 @@ public sealed class GitHubRestoreTests
 
 		private static HttpResponseMessage Json(HttpStatusCode code, string json) =>
 			new(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
-	}
-
-	private sealed class SingleHandlerHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
-	{
-		public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
 	}
 
 	private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider

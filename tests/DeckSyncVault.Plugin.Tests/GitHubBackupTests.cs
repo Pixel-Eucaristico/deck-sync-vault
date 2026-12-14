@@ -250,9 +250,7 @@ public sealed class GitHubBackupTests
 	[Test]
 	public async Task Push_github_backup_action_end_to_end_uploads_encrypted_snapshot_and_records_zero_leak_audit()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithSupported312Migrations();
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
 
 		var putCount = 0;
 		var handler = new StubHttpMessageHandler((req, _) =>
@@ -319,9 +317,8 @@ public sealed class GitHubBackupTests
 	[Test]
 	public async Task Push_github_backup_action_aborts_before_network_when_host_schema_is_unrecognized()
 	{
-		using var fixture = new MacroDeckFixtureBuilder()
-			.WithStandardLayout(includeSecretsAndExcluded: true)
-			.WithDatabaseMigrations("20261017111127_Initial", "20270909090909_UnknownFutureSchema");
+		using var fixture = new MacroDeckFixtureBuilder().WithStandardDeck();
+		fixture.McpServer.ContractVersion = "macrodeck-mcp/99";
 
 		var httpCalls = 0;
 		var handler = new StubHttpMessageHandler((_, _) =>
@@ -353,8 +350,9 @@ public sealed class GitHubBackupTests
 	private static PluginTestHarness CreateHarness(
 		MacroDeckFixtureBuilder fixture,
 		HttpMessageHandler handler,
-		InMemoryLogSink? logSink = null) =>
-		PluginTestHarness.Create(builder =>
+		InMemoryLogSink? logSink = null)
+	{
+		var harness = PluginTestHarness.Create(builder =>
 		{
 			builder
 				.UseLocalization(Strings.LocalizationCatalog)
@@ -363,7 +361,6 @@ public sealed class GitHubBackupTests
 			builder.Services.AddDeckSyncVaultHostStorage(
 				opts =>
 				{
-					opts.HostDataDirectoryOverride = fixture.HostRootDirectory;
 					opts.PluginDataDirectoryOverride = fixture.PluginDataDirectory;
 				},
 				gh =>
@@ -373,13 +370,17 @@ public sealed class GitHubBackupTests
 					gh.MaxRetries = 2;
 				});
 
-			builder.Services.AddSingleton<IHttpClientFactory>(new SingleHandlerHttpClientFactory(handler));
+			builder.Services.AddSingleton<IHttpClientFactory>(new RoutingHttpClientFactory(fixture.McpServer, handler));
 			builder.Services.AddSingleton(new SnapshotEnvelopeCipher(SnapshotEnvelopeCipher.MinAllowedKdfIterations));
 			if (logSink is not null)
 			{
 				builder.Services.AddSingleton<ILogger>(new LoggerConfiguration().WriteTo.Sink(logSink).CreateLogger());
 			}
 		});
+
+		FakeMacroDeckMcpServer.SeedLocalApiConfig(harness);
+		return harness;
+	}
 
 	private static GitHubBackupStoreProvider CreateProvider(
 		HttpMessageHandler handler,
@@ -412,7 +413,7 @@ public sealed class GitHubBackupTests
 			snapshotId: "20261212T214500Z-gh000001",
 			createdUtc: FixedUtc,
 			originHostId: "windows-kvm",
-			hostSchemaVersion: "20261127204435_AddDeviceStarterProfilePending",
+			hostSchemaVersion: LiveMcpDeckApplier.SupportedContractVersion,
 			hostPlatform: "win-x64",
 			rawItems:
 			[

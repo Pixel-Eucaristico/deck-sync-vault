@@ -31,7 +31,7 @@ public sealed class SyncAuditLoggerTests
 		var sink = new CollectingSink();
 		using var logger = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
 		var now = new DateTimeOffset(2026, 12, 12, 15, 30, 0, TimeSpan.Zero);
-		var resolver = CreateResolver(fixture.HostRootDirectory, fixture.PluginDataDirectory);
+		var resolver = CreateResolver(fixture.PluginDataDirectory);
 		using var auditLogger = new SyncAuditLogger(resolver, new FixedTimeProvider(now), logger);
 
 		var started = now.AddMilliseconds(-420);
@@ -102,7 +102,7 @@ public sealed class SyncAuditLoggerTests
 		using var fixture = new MacroDeckFixtureBuilder();
 		var sink = new CollectingSink();
 		using var logger = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
-		var resolver = CreateResolver(fixture.HostRootDirectory, fixture.PluginDataDirectory);
+		var resolver = CreateResolver(fixture.PluginDataDirectory);
 		using var auditLogger = new SyncAuditLogger(resolver, TimeProvider.System, logger);
 
 		var secretToken = string.Concat("ghp_", new string('A', 36));
@@ -127,7 +127,7 @@ public sealed class SyncAuditLoggerTests
 		using var fixture = new MacroDeckFixtureBuilder();
 		var sink = new CollectingSink();
 		using var logger = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
-		var resolver = CreateResolver(fixture.HostRootDirectory, fixture.PluginDataDirectory);
+		var resolver = CreateResolver(fixture.PluginDataDirectory);
 		using var auditLogger = new SyncAuditLogger(resolver, TimeProvider.System, logger);
 
 		var detail = string.Concat("detail with ", keyName, "=", quoteChar, syntheticValue, quoteChar);
@@ -152,7 +152,7 @@ public sealed class SyncAuditLoggerTests
 
 		var sink = new CollectingSink();
 		using var logger = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
-		var resolver = CreateResolver(fixture.HostRootDirectory, fixture.PluginDataDirectory);
+		var resolver = CreateResolver(fixture.PluginDataDirectory);
 		using var auditLogger = new SyncAuditLogger(resolver, TimeProvider.System, logger);
 
 		var writeResult = await auditLogger.RecordSnapshotAsync(
@@ -168,11 +168,10 @@ public sealed class SyncAuditLoggerTests
 		});
 	}
 
-	private static HostPathResolver CreateResolver(string hostRoot, string? pluginDataDir) =>
+	private static HostPathResolver CreateResolver(string? pluginDataDir) =>
 		new(
 			Options.Create(new HostStorageOptions
 			{
-				HostDataDirectoryOverride = hostRoot,
 				PluginDataDirectoryOverride = pluginDataDir,
 			}),
 			Options.Create(new PluginHostOptions()));

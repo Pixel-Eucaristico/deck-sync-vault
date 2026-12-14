@@ -208,7 +208,7 @@ public sealed class SyncAuditLogger : IDisposable
 			ApplyId: null,
 			VerifiedZeroExclusions: verifiedZeroExclusions,
 			DurationMs: Math.Round(durationMs, 3),
-			ReloadOutcome: outcome == "succeeded" ? "restart-confirmation-required" : null,
+			ReloadOutcome: outcome == "succeeded" ? "live-reloaded" : null,
 			Detail: detail,
 			ProviderId: providerId,
 			HostSchemaVersion: hostSchemaVersion,
